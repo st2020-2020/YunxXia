@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 云匣 (Yunxia): a luminous cloud nested inside a precision rounded vault/chest. Safe zone 21..87. -->
+<!-- 方案 C · 云霞层匣: Three cascading translucent glass folder-vault layers inside safe zone 21..87. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -7,74 +7,47 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Soft ambient shadow beneath the chest -->
+    <!-- Layer 1: Backmost translucent glass sheet (37..71, 30..52, r=6) -->
     <path
-        android:fillColor="#330B1742"
-        android:pathData="M31,52 H77 A4,4 0 0 1 82,56 V72 A11,11 0 0 1 71,83.5 H37 A11,11 0 0 1 26,72 V56 A4,4 0 0 1 31,52 Z" />
+        android:fillColor="#47FFFFFF"
+        android:pathData="M43,30 H65 A6,6 0 0 1 71,36 V46 A6,6 0 0 1 65,52 H43 A6,6 0 0 1 37,46 V36 A6,6 0 0 1 43,30 Z" />
 
-    <!-- Back rim of the open chest (匣背板) -->
-    <path android:pathData="M37,43 H71 A7,7 0 0 1 78,50 V60 H30 V50 A7,7 0 0 1 37,43 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="54"
-                android:startY="43"
-                android:endX="54"
-                android:endY="60">
-                <item android:offset="0.0" android:color="#99BAE6FD" />
-                <item android:offset="1.0" android:color="#6660A5FA" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Sculpted cloud rising from the chest (云) -->
-    <path android:pathData="M37,56 C31.5,56 29.5,51.5 29.5,46.5 C29.5,41.3 33.6,37.2 38.8,37.2 C39.6,37.2 40.3,37.3 41.0,37.5 C42.8,30.8 48.8,26.0 56.0,26.0 C64.2,26.0 70.9,32.2 71.6,40.2 C75.6,41.1 78.5,44.7 78.5,48.8 C78.5,52.8 75.3,56.0 71.0,56.0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="54"
-                android:startY="26"
-                android:endX="54"
-                android:endY="56">
-                <item android:offset="0.0" android:color="#FFFFFF" />
-                <item android:offset="0.72" android:color="#EFF6FF" />
-                <item android:offset="1.0" android:color="#CFE2FF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Subtle shadow separating cloud from front chest lip -->
+    <!-- Layer 2: Middle frosted sheet (32.5..75.5, 36..62, r=7.5) -->
     <path
-        android:fillColor="#2617348A"
-        android:pathData="M30,48 H42 C44.5,48 45.2,53.5 48.5,53.5 H59.5 C62.8,53.5 63.5,48 66,48 H78 A4,4 0 0 1 82,52 V56 H26 V52 A4,4 0 0 1 30,48 Z" />
+        android:fillColor="#85FFFFFF"
+        android:pathData="M40,36 H68 A7.5,7.5 0 0 1 75.5,43.5 V54.5 A7.5,7.5 0 0 1 68,62 H40 A7.5,7.5 0 0 1 32.5,54.5 V43.5 A7.5,7.5 0 0 1 40,36 Z" />
 
-    <!-- Front body of the precision chest with curved tray notch (匣前身) -->
-    <path android:pathData="M30,49 H42 C44.5,49 45.2,54.5 48.5,54.5 H59.5 C62.8,54.5 63.5,49 66,49 H78 A4,4 0 0 1 82,53 V70 A11,11 0 0 1 71,81 H37 A11,11 0 0 1 26,70 V53 A4,4 0 0 1 30,49 Z">
+    <!-- Soft ambient shadow beneath front vault card -->
+    <path
+        android:fillColor="#381E1B4B"
+        android:pathData="M38,45 H70 A10,10 0 0 1 80,55 V68 A10,10 0 0 1 70,78 H38 A10,10 0 0 1 28,68 V55 A10,10 0 0 1 38,45 Z" />
+
+    <!-- Layer 3: Front precision folder-vault card with refined top tab -->
+    <path android:pathData="M36,42 H47.5 C49.5,42 50.8,43.2 52.2,44.8 L53.6,46.4 C54.5,47.4 55.8,48 57.2,48 H72 A8,8 0 0 1 80,56 V68 A10,10 0 0 1 70,78 H38 A10,10 0 0 1 28,68 V50 A8,8 0 0 1 36,42 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="54"
-                android:startY="49"
-                android:endX="54"
-                android:endY="81">
-                <item android:offset="0.0" android:color="#FFFFFF" />
-                <item android:offset="0.6" android:color="#F1F6FF" />
-                <item android:offset="1.0" android:color="#D6E6FF" />
+                android:startX="30"
+                android:startY="42"
+                android:endX="78"
+                android:endY="78">
+                <item android:offset="0.0" android:color="#F5FFFFFF" />
+                <item android:offset="1.0" android:color="#DBFFF1E6" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Precision accent clasp pill on chest front -->
-    <path android:pathData="M47.75,63.5 H60.25 A2.25,2.25 0 0 1 60.25,68 H47.75 A2.25,2.25 0 0 1 47.75,63.5 Z">
+    <!-- Minimalist luminous bar accent on vault front (44..64, 61..65.2, r=2.1) -->
+    <path android:pathData="M46.1,61 H61.9 A2.1,2.1 0 0 1 61.9,65.2 H46.1 A2.1,2.1 0 0 1 46.1,61 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="45.5"
-                android:startY="65.75"
-                android:endX="62.5"
-                android:endY="65.75">
-                <item android:offset="0.0" android:color="#2563EB" />
-                <item android:offset="1.0" android:color="#0EA5E9" />
+                android:startX="44"
+                android:startY="63.1"
+                android:endX="64"
+                android:endY="63.1">
+                <item android:offset="0.0" android:color="#E66366F1" />
+                <item android:offset="1.0" android:color="#E6EC4899" />
             </gradient>
         </aapt:attr>
     </path>

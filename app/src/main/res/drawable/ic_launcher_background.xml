@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 方案 C · 云霞层匣: Dawn/sunset aurora sky backdrop (暮蓝 → 靛紫 → 绯红 → 暖霞). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -6,47 +7,34 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep sapphire to vibrant azure diagonal backdrop -->
+    <!-- Diagonal twilight-to-dawn sky gradient -->
     <path android:pathData="M0,0 H108 V108 H0 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="12"
-                android:startY="8"
-                android:endX="98"
-                android:endY="102">
-                <item android:offset="0.0" android:color="#152A75" />
-                <item android:offset="0.52" android:color="#234ED4" />
-                <item android:offset="1.0" android:color="#388BFF" />
+                android:startX="16"
+                android:startY="14"
+                android:endX="92"
+                android:endY="94">
+                <item android:offset="0.0" android:color="#1E1B4B" />
+                <item android:offset="0.40" android:color="#4338CA" />
+                <item android:offset="0.76" android:color="#C0569B" />
+                <item android:offset="1.0" android:color="#F97316" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Soft luminous sky highlight in upper-right -->
+    <!-- Warm golden-apricot glow near lower-right horizon -->
     <path android:pathData="M0,0 H108 V108 H0 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="78"
-                android:centerY="24"
-                android:gradientRadius="62">
-                <item android:offset="0.0" android:color="#5560E0FF" />
-                <item android:offset="0.6" android:color="#1A38BDF8" />
-                <item android:offset="1.0" android:color="#0038BDF8" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Subtle deep anchor shadow at bottom-left for depth -->
-    <path android:pathData="M0,0 H108 V108 H0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="22"
-                android:centerY="92"
-                android:gradientRadius="58">
-                <item android:offset="0.0" android:color="#400B1742" />
-                <item android:offset="1.0" android:color="#000B1742" />
+                android:centerX="74"
+                android:centerY="80"
+                android:gradientRadius="46">
+                <item android:offset="0.0" android:color="#85FDE68A" />
+                <item android:offset="0.55" android:color="#29FB923C" />
+                <item android:offset="1.0" android:color="#00FB923C" />
             </gradient>
         </aapt:attr>
     </path>

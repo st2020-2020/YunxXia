@@ -16,8 +16,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Yunxia brand mark matching the launcher icon: a luminous cloud nested inside a precision
- * sapphire-gradient vault/chest. Rendered purely on Canvas so feature modules stay decoupled.
+ * Yunxia brand mark (云霞层匣) matching the launcher icon: twilight-to-dawn aurora sky backdrop
+ * with three cascading frosted folder-vault layers. Rendered purely on Canvas so feature modules
+ * stay decoupled from app resources.
  */
 @Composable
 fun YunxiaBrandMark(
@@ -26,102 +27,98 @@ fun YunxiaBrandMark(
 ) {
     val shape = RoundedCornerShape(size * 0.28f)
     Canvas(modifier.size(size).clip(shape)) {
-        val s = this.size.minDimension / 108f
-        fun x(v: Float) = v * s
-        fun y(v: Float) = v * s
+        val s = this.size.minDimension / 72f
+        fun x(v: Float) = (v - 18f) * s
+        fun y(v: Float) = (v - 18f) * s
 
-        // 1. Deep sapphire to azure diagonal gradient backdrop
+        // 1. Twilight-to-dawn sky gradient (暮蓝 → 靛紫 → 绯红 → 暖霞)
         drawRect(
             brush = Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color(0xFF152A75),
-                    0.52f to Color(0xFF234ED4),
-                    1.0f to Color(0xFF388BFF),
+                    0.0f to Color(0xFF1E1B4B),
+                    0.40f to Color(0xFF4338CA),
+                    0.76f to Color(0xFFC0569B),
+                    1.0f to Color(0xFFF97316),
                 ),
-                start = Offset(x(10f), y(8f)),
-                end = Offset(x(98f), y(100f)),
+                start = Offset(x(18f), y(18f)),
+                end = Offset(x(90f), y(90f)),
             ),
         )
-        // Soft sky glow upper-right
+        // Warm golden horizon glow
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x5560E0FF), Color(0x0038BDF8)),
-                center = Offset(x(82f), y(20f)),
-                radius = x(68f),
+                colorStops = arrayOf(
+                    0.0f to Color(0x85FDE68A),
+                    0.55f to Color(0x29FB923C),
+                    1.0f to Color(0x00FB923C),
+                ),
+                center = Offset(x(74f), y(80f)),
+                radius = 44f * s,
             ),
-            radius = x(68f),
-            center = Offset(x(82f), y(20f)),
+            radius = 44f * s,
+            center = Offset(x(74f), y(80f)),
         )
 
-        // 2. Back tray panel
+        // 2. Backmost translucent glass sheet
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color(0x99BAE6FD), Color(0x6660A5FA)),
-                startY = y(40f),
-                endY = y(62f),
-            ),
-            topLeft = Offset(x(26f), y(40f)),
-            size = Size(x(56f), y(24f)),
-            cornerRadius = CornerRadius(x(8f), y(8f)),
+            color = Color(0x47FFFFFF),
+            topLeft = Offset(x(37f), y(30f)),
+            size = Size(34f * s, 22f * s),
+            cornerRadius = CornerRadius(6f * s, 6f * s),
         )
 
-        // 3. Sculpted cloud rising from chest
-        val cloud = Path().apply {
-            moveTo(x(34f), y(58f))
-            cubicTo(x(27f), y(58f), x(24.5f), y(52.5f), x(24.5f), y(46.5f))
-            cubicTo(x(24.5f), y(40.2f), x(29.5f), y(35.2f), x(35.8f), y(35.2f))
-            cubicTo(x(36.7f), y(35.2f), x(37.6f), y(35.3f), x(38.4f), y(35.6f))
-            cubicTo(x(40.6f), y(27.5f), x(47.8f), y(21.5f), x(56.5f), y(21.5f))
-            cubicTo(x(66.4f), y(21.5f), x(74.4f), y(29.0f), x(75.3f), y(38.6f))
-            cubicTo(x(80.1f), y(39.7f), x(83.5f), y(44.0f), x(83.5f), y(49.0f))
-            cubicTo(x(83.5f), y(53.9f), x(79.6f), y(58.0f), x(74.5f), y(58.0f))
+        // 3. Middle frosted sheet
+        drawRoundRect(
+            color = Color(0x85FFFFFF),
+            topLeft = Offset(x(32.5f), y(36f)),
+            size = Size(43f * s, 26f * s),
+            cornerRadius = CornerRadius(7.5f * s, 7.5f * s),
+        )
+
+        // 4. Soft ambient shadow beneath front vault card
+        drawRoundRect(
+            color = Color(0x381E1B4B),
+            topLeft = Offset(x(28f), y(45f)),
+            size = Size(52f * s, 33f * s),
+            cornerRadius = CornerRadius(10f * s, 10f * s),
+        )
+
+        // 5. Front precision folder-vault card with refined top tab
+        val front = Path().apply {
+            moveTo(x(36f), y(42f))
+            lineTo(x(47.5f), y(42f))
+            cubicTo(x(49.5f), y(42f), x(50.8f), y(43.2f), x(52.2f), y(44.8f))
+            lineTo(x(53.6f), y(46.4f))
+            cubicTo(x(54.5f), y(47.4f), x(55.8f), y(48f), x(57.2f), y(48f))
+            lineTo(x(72f), y(48f))
+            cubicTo(x(76.4f), y(48f), x(80f), y(51.6f), x(80f), y(56f))
+            lineTo(x(80f), y(68f))
+            cubicTo(x(80f), y(73.5f), x(75.5f), y(78f), x(70f), y(78f))
+            lineTo(x(38f), y(78f))
+            cubicTo(x(32.5f), y(78f), x(28f), y(73.5f), x(28f), y(68f))
+            lineTo(x(28f), y(50f))
+            cubicTo(x(28f), y(45.6f), x(31.6f), y(42f), x(36f), y(42f))
             close()
         }
         drawPath(
-            path = cloud,
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.White, Color(0xFFEFF6FF), Color(0xFFCFE2FF)),
-                startY = y(21.5f),
-                endY = y(58f),
+            path = front,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xF5FFFFFF), Color(0xDBFFF1E6)),
+                start = Offset(x(30f), y(42f)),
+                end = Offset(x(78f), y(78f)),
             ),
         )
 
-        // 4. Front chest body with curved center tray notch
-        val chest = Path().apply {
-            moveTo(x(25f), y(49.5f))
-            lineTo(x(39.5f), y(49.5f))
-            cubicTo(x(42.5f), y(49.5f), x(43.4f), y(56f), x(47.2f), y(56f))
-            lineTo(x(60.8f), y(56f))
-            cubicTo(x(64.6f), y(56f), x(65.5f), y(49.5f), x(68.5f), y(49.5f))
-            lineTo(x(83f), y(49.5f))
-            cubicTo(x(85.8f), y(49.5f), x(88f), y(51.7f), x(88f), y(54.5f))
-            lineTo(x(88f), y(74f))
-            cubicTo(x(88f), y(81.2f), x(82.2f), y(87f), x(75f), y(87f))
-            lineTo(x(33f), y(87f))
-            cubicTo(x(25.8f), y(87f), x(20f), y(81.2f), x(20f), y(74f))
-            lineTo(x(20f), y(54.5f))
-            cubicTo(x(20f), y(51.7f), x(22.2f), y(49.5f), x(25f), y(49.5f))
-            close()
-        }
-        drawPath(
-            path = chest,
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.White, Color(0xFFF1F6FF), Color(0xFFD6E6FF)),
-                startY = y(49.5f),
-                endY = y(87f),
-            ),
-        )
-
-        // 5. Accent clasp pill
+        // 6. Luminous accent bar
         drawRoundRect(
             brush = Brush.horizontalGradient(
-                colors = listOf(Color(0xFF2563EB), Color(0xFF0EA5E9)),
+                colors = listOf(Color(0xE66366F1), Color(0xE6EC4899)),
                 startX = x(44f),
                 endX = x(64f),
             ),
-            topLeft = Offset(x(44f), y(66.5f)),
-            size = Size(x(20f), y(5.2f)),
-            cornerRadius = CornerRadius(x(2.6f), y(2.6f)),
+            topLeft = Offset(x(44f), y(61f)),
+            size = Size(20f * s, 4.2f * s),
+            cornerRadius = CornerRadius(2.1f * s, 2.1f * s),
         )
     }
 }
