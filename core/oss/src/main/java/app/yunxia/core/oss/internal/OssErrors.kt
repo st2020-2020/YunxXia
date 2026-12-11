@@ -66,7 +66,8 @@ internal object OssErrors {
         cause: Throwable? = null,
     ): OssException {
         val kind = kindFor(code, httpStatus, hasKey)
-        val denied = if (kind == OssErrorKind.AccessDenied) {
+        val regionHint = endpointRegionHint(rawBody)
+        val denied = if (kind == OssErrorKind.AccessDenied && regionHint == null) {
             listOfNotNull(message, rawBody).firstNotNullOfOrNull { ACTION.find(it)?.groupValues?.get(1) } ?: action
         } else {
             null
@@ -79,6 +80,7 @@ internal object OssErrors {
             httpStatus = httpStatus,
             deniedAction = denied,
             cause = cause,
+            endpointRegionHint = regionHint,
         )
     }
 

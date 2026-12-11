@@ -66,6 +66,18 @@ class ErrorMapperTest {
     }
 
     @Test
+    fun accessDenied_wrongRegionShowsRegionMismatchWithoutPolicy() {
+        val ui = ErrorMapper.map(
+            OssException(OssErrorKind.AccessDenied, code = "AccessDenied", endpointRegionHint = "cn-shanghai"),
+            ErrorContext(bucket = "my-bucket", action = "oss:ListObjects"),
+        )
+        assertEquals(ErrorKind.Unknown, ui.kind)
+        assertEquals("Bucket 所在地域不匹配", ui.title)
+        assertTrue(ui.message.contains("cn-shanghai"))
+        assertNull(ui.suggestedPolicy)
+    }
+
+    @Test
     fun expiredToken_asksForNewCredentials() {
         val ui = ErrorMapper.map(OssException(OssErrorKind.TokenExpired, code = "SecurityTokenExpired"))
         assertEquals(ErrorKind.CredentialsExpired, ui.kind)

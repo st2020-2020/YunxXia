@@ -110,7 +110,8 @@ internal class AccountRepositoryImpl(
                 error = UiError(ErrorKind.InvalidCredentials, "请填写 AccessKey", "AccessKey ID 和 AccessKey Secret 都不能为空。"),
             )
         }
-        val manual = input.manualBuckets?.map { BucketRef(it.name.trim(), it.region.trim()) }?.filter { it.name.isNotEmpty() }
+        val manual = input.manualBuckets?.map { BucketRef(it.name.trim(), it.region.trim().removePrefix("oss-")) }
+            ?.filter { it.name.isNotEmpty() }
         var gateway: OssGateway? = null
         var ctx = ErrorContext(action = "oss:ListBuckets")
         return try {
@@ -127,7 +128,7 @@ internal class AccountRepositoryImpl(
                     try {
                         gw.listObjects(ref, "", "/", null, 1)
                     } catch (e: OssException) {
-                        if (e.kind == OssErrorKind.AccessDenied) canRead = false else throw e
+                        if (e.kind == OssErrorKind.AccessDenied && e.endpointRegionHint == null) canRead = false else throw e
                     }
                 }
                 ConnectionTestResult(
@@ -292,7 +293,8 @@ internal class AccountRepositoryImpl(
     }
 
     private suspend fun resolveManualBuckets(input: AccountInput, creds: OssCredentials): List<BucketRef>? {
-        val manual = input.manualBuckets?.map { BucketRef(it.name.trim(), it.region.trim()) }?.filter { it.name.isNotEmpty() }
+        val manual = input.manualBuckets?.map { BucketRef(it.name.trim(), it.region.trim().removePrefix("oss-")) }
+            ?.filter { it.name.isNotEmpty() }
         if (manual.isNullOrEmpty()) return null
         if (manual.all { it.region.isNotEmpty() }) return manual
         val gw = OssGateways.create(context, { creds }, options(input.endpointMode, manual))

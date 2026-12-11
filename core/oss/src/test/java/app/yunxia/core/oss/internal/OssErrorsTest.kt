@@ -115,6 +115,9 @@ class OssErrorsTest {
         val body = "<Error><Code>AccessDenied</Code><Message>The bucket you are attempting to access must be addressed using the specified endpoint. " +
             "Please send all future requests to this endpoint.</Message><Bucket>b</Bucket><Endpoint>oss-cn-beijing.aliyuncs.com</Endpoint></Error>"
         assertEquals("cn-beijing", OssErrors.endpointRegionHint(body))
+        val e = OssErrors.service("AccessDenied", "wrong endpoint", "rid", 403, body, OssActions.LIST_OBJECTS)
+        assertEquals("cn-beijing", e.endpointRegionHint)
+        assertNull(e.deniedAction)
         assertNull(OssErrors.endpointRegionHint("<Error><Code>AccessDenied</Code></Error>"))
         assertNull(OssErrors.endpointRegionHint(null))
     }

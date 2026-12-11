@@ -5,6 +5,8 @@ import app.yunxia.core.data.AccountInput
 import app.yunxia.core.data.AccountRepository
 import app.yunxia.core.data.ConnectionTestResult
 import app.yunxia.core.data.CredentialType
+import app.yunxia.core.data.ErrorKind
+import app.yunxia.core.data.UiError
 import app.yunxia.core.oss.EndpointMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -100,5 +102,46 @@ class AddAccountViewModelTest {
         m.testConnection()
         assertEquals(listOf("acc"), repo.editTests)
         assertTrue(m.state.value.canSave)
+    }
+
+    @Test fun listBucketsDeniedOffersSwitchToManualBucket() = runTest {
+        val repo = FakeAccounts(
+            ConnectionTestResult(
+                ok = false,
+                error = UiError(
+                    kind = ErrorKind.AccessDenied,
+                    title = "没有列出 Bucket 的权限",
+                    message = "当前 AccessKey 所属的 RAM 账号缺少 oss:ListBuckets 权限。",
+                    suggestedPolicy = """{"Action":["oss:ListBuckets"]}""",
+                ),
+            ),
+        )
+        val m = vm(repo)
+        m.edit { it.copy(accessKeyId = "LTAI1", accessKeySecret = "s") }
+        m.testConnection()
+        assertTrue(m.state.value.canSwitchToManualBucket)
+
+        m.switchToManualBucket()
+        assertTrue(m.state.value.form.manualOnly)
+        assertEquals("", m.state.value.form.bucketRegion)
+        assertFalse(m.state.value.canSwitchToManualBucket)
+        assertEquals(null, m.state.value.testResult)
+    }
+
+    @Test fun nonListBucketsErrorDoesNotOfferManualSwitch() = runTest {
+        val repo = FakeAccounts(
+            ConnectionTestResult(
+                ok = false,
+                error = UiError(
+                    kind = ErrorKind.InvalidCredentials,
+                    title = "AccessKey 无效",
+                    message = "请核对后重新输入。",
+                ),
+            ),
+        )
+        val m = vm(repo)
+        m.edit { it.copy(accessKeyId = "LTAI1", accessKeySecret = "s") }
+        m.testConnection()
+        assertFalse(m.state.value.canSwitchToManualBucket)
     }
 }

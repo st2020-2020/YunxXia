@@ -163,6 +163,16 @@ internal object ErrorMapper {
     )
 
     private fun accessDenied(e: OssException, ctx: ErrorContext): UiError {
+        val regionHint = e.endpointRegionHint?.takeIf { it.isNotBlank() }
+        if (regionHint != null) {
+            val bucket = ctx.bucket?.let { "「$it」" } ?: "该 Bucket "
+            return UiError(
+                kind = ErrorKind.Unknown,
+                title = "Bucket 所在地域不匹配",
+                message = "Bucket $bucket实际位于 $regionHint，与当前选择的地域不一致。请将「Bucket 所在地域」改为「自动检测」或对应地域后重试。",
+                retryable = false,
+            )
+        }
         val action = e.deniedAction?.takeIf { it.isNotBlank() } ?: ctx.action ?: "oss:GetObject"
         val title = when {
             action.contains("ListBuckets") -> "没有列出 Bucket 的权限"

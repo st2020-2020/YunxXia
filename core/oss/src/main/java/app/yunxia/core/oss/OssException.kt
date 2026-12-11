@@ -36,6 +36,8 @@ class OssException(
     /** Action that was denied, if OSS said so (e.g. "oss:PutObject"), for building a suggested RAM policy. */
     val deniedAction: String? = null,
     cause: Throwable? = null,
+    /** Region hinted by OSS <Endpoint> when a bucket was addressed through the wrong region (e.g. "cn-shanghai"). */
+    val endpointRegionHint: String? = null,
 ) : Exception(message ?: code ?: kind.name, cause) {
     val retryable: Boolean
         get() = kind == OssErrorKind.Network || kind == OssErrorKind.Timeout ||

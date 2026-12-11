@@ -31,7 +31,8 @@ data class AccountForm(
     val expiry: StsExpiryChoice = StsExpiryChoice.Unknown,
     val manualOnly: Boolean = false,
     val bucketName: String = "",
-    val bucketRegion: String = "cn-hangzhou",
+    /** Empty string means auto-detect via GetBucketLocation / endpoint hint. */
+    val bucketRegion: String = "",
     val accelerate: Boolean = false,
 ) {
     /** Two forms with the same fingerprint would produce the same connection test (the name is irrelevant). */

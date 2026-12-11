@@ -210,16 +210,30 @@ internal class SdkOssGateway(
             if (e.kind != OssErrorKind.AccessDenied) throw e
             // No oss:GetBucketLocation? GetBucketInfo also reveals the region (or the endpoint hint).
             val client = accountClient()
-            try {
+            val fromInfo = try {
                 val info = awaitSdk<GetBucketInfoRequest, GetBucketInfoResult> { cb ->
                     client.asyncGetBucketInfo(GetBucketInfoRequest(bucketName), cb)
                 }
-                info.bucket?.location?.let { OssEndpoints.normalizeRegion(it) } ?: throw e
+                info.bucket?.location?.let { OssEndpoints.normalizeRegion(it) }
             } catch (c: CancellationException) {
                 throw c
             } catch (other: Throwable) {
                 val raw = ((other as? SdkFailure)?.error as? ServiceException)?.rawMessage
-                OssErrors.endpointRegionHint(raw) ?: throw e
+                OssErrors.endpointRegionHint(raw)
+            }
+            if (fromInfo != null) return@io fromInfo
+            // Still denied without an endpoint hint? Probe ListObjects on the default region:
+            // succeeds if the bucket lives there, or yields an <Endpoint> hint if it lives elsewhere.
+            val fallbackRegion = OssEndpoints.normalizeRegion(options.defaultRegion)
+            try {
+                listObjects(BucketRef(bucketName, fallbackRegion), "", "/", null, 1)
+                fallbackRegion
+            } catch (c: CancellationException) {
+                throw c
+            } catch (other: OssException) {
+                other.endpointRegionHint ?: throw e
+            } catch (_: Throwable) {
+                throw e
             }
         }
     }

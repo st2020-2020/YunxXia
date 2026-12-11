@@ -41,6 +41,13 @@ data class AddAccountUiState(
     val canSave: Boolean
         get() = !testing && !saving && !saved && errors.isEmpty &&
             testResult?.ok == true && testedForm == form.fingerprint()
+
+    /** True when the test failed because the RAM account lacks oss:ListBuckets and manual mode is off. */
+    val canSwitchToManualBucket: Boolean
+        get() = !form.manualOnly && testResult?.ok == false && testResult.error?.let { err ->
+            err.kind == ErrorKind.AccessDenied &&
+                (err.suggestedPolicy?.contains("oss:ListBuckets") == true || err.message.contains("oss:ListBuckets"))
+        } == true
 }
 
 class AddAccountViewModel(
@@ -68,7 +75,7 @@ class AddAccountViewModel(
                 name = account.name,
                 manualOnly = account.manualBuckets != null,
                 bucketName = first?.name.orEmpty(),
-                bucketRegion = first?.region ?: "cn-hangzhou",
+                bucketRegion = first?.region.orEmpty(),
                 accelerate = account.endpointMode == EndpointMode.Accelerate,
             ),
         )
@@ -89,6 +96,7 @@ class AddAccountViewModel(
     }
 
     fun setType(type: CredentialType) = edit { it.copy(type = type) }
+    fun switchToManualBucket() = edit { it.copy(manualOnly = true) }
     fun toggleSecretVisible() = _state.update { it.copy(secretVisible = !it.secretVisible) }
 
     fun testConnection() {

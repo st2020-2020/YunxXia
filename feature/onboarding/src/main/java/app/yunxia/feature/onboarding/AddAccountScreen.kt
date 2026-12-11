@@ -87,6 +87,7 @@ internal class AddAccountActions(
     val onSave: () -> Unit,
     /** Reads the clipboard; [clear] wipes it afterwards (used for secrets). */
     val onPaste: (clear: Boolean, apply: (String) -> Unit) -> Unit,
+    val onUseManualBucket: () -> Unit = {},
 )
 
 @Composable
@@ -126,6 +127,7 @@ internal fun AddAccountRoute(
                     }
                 }
             },
+            onUseManualBucket = vm::switchToManualBucket,
         )
     }
     AddAccountContent(state, actions)
@@ -149,6 +151,7 @@ internal fun AddAccountContent(state: AddAccountUiState, actions: AddAccountActi
     val errors = state.visibleErrors
     var advancedOpen by rememberSaveable { mutableStateOf(form.manualOnly || form.accelerate) }
     var regionDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(form.manualOnly) { if (form.manualOnly) advancedOpen = true }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         TopAppBar(
@@ -266,7 +269,13 @@ internal fun AddAccountContent(state: AddAccountUiState, actions: AddAccountActi
                     Text("正在连接阿里云…", style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
                 }
             }
-            state.testResult?.let { TestResultCard(it, onRetry = actions.onTest) }
+            state.testResult?.let {
+                TestResultCard(
+                    result = it,
+                    onRetry = actions.onTest,
+                    onUseManualBucket = if (state.canSwitchToManualBucket) actions.onUseManualBucket else null,
+                )
+            }
             state.saveError?.let { ErrorCard(it, onRetry = null) }
         }
 
@@ -290,9 +299,9 @@ internal fun AddAccountContent(state: AddAccountUiState, actions: AddAccountActi
     if (regionDialog) {
         RadioDialog(
             title = "Bucket 所在地域",
-            options = ManualRegionIds,
+            options = listOf("") + ManualRegionIds,
             selected = form.bucketRegion,
-            label = { regionDisplayName(it) },
+            label = { if (it.isEmpty()) "自动检测（推荐）" else regionDisplayName(it) },
             onSelect = { r -> actions.onEdit { it.copy(bucketRegion = r) }; regionDialog = false },
             onDismiss = { regionDialog = false },
         )
@@ -382,7 +391,7 @@ private fun AdvancedSection(
                         textStyle = YunxiaMono,
                         singleLine = true,
                         isError = bucketError != null,
-                        supportingText = bucketError?.let { { Text(it) } },
+                        supportingText = { Text(bucketError ?: "无需「列出 Bucket」权限，地域默认自动检测") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -394,7 +403,10 @@ private fun AdvancedSection(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("Bucket 所在地域", style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText)
-                            Text(regionDisplayName(form.bucketRegion), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (form.bucketRegion.isEmpty()) "自动检测（推荐）" else regionDisplayName(form.bucketRegion),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                         }
                         Icon(YunxiaIcons.ChevronDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -406,9 +418,17 @@ private fun AdvancedSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TestResultCard(result: ConnectionTestResult, onRetry: () -> Unit) {
+private fun TestResultCard(
+    result: ConnectionTestResult,
+    onRetry: () -> Unit,
+    onUseManualBucket: (() -> Unit)? = null,
+) {
     if (!result.ok) {
-        ErrorCard(result.error ?: UiError(ErrorKind.Unknown, "连接失败", "没有连上阿里云，请检查网络和密钥后重试。", retryable = true), onRetry)
+        ErrorCard(
+            error = result.error ?: UiError(ErrorKind.Unknown, "连接失败", "没有连上阿里云，请检查网络和密钥后重试。", retryable = true),
+            onRetry = onRetry,
+            onUseManualBucket = onUseManualBucket,
+        )
         return
     }
     val colors = YunxiaTheme.colors
@@ -455,7 +475,11 @@ private fun ResultChip(text: String, ok: Boolean?) {
 }
 
 @Composable
-private fun ErrorCard(error: UiError, onRetry: (() -> Unit)?) {
+private fun ErrorCard(
+    error: UiError,
+    onRetry: (() -> Unit)?,
+    onUseManualBucket: (() -> Unit)? = null,
+) {
     val copy = rememberCopier("RAM 权限策略")
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
@@ -469,6 +493,7 @@ private fun ErrorCard(error: UiError, onRetry: (() -> Unit)?) {
         val small = listOfNotNull(error.code, error.requestId?.let { "请求 ID $it" }).joinToString(" · ")
         if (small.isNotEmpty()) Text(small, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onUseManualBucket != null) TextButton(onUseManualBucket) { Text("只访问指定 Bucket") }
             if (onRetry != null && error.retryable) TextButton(onRetry) { Text("重试") }
             error.suggestedPolicy?.let { TextButton({ copy(it) }) { Text("复制权限策略") } }
         }

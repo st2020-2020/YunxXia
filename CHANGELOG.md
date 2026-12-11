@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.1.1-beta] - 2026-12-11
+
+### 优化与修复
+
+- 添加账号测试连接遇到缺少 `oss:ListBuckets` 权限时，错误卡片直接提供「只访问指定 Bucket」一键切换入口，自动展开高级选项
+- 「只访问指定 Bucket」的地域默认改为「自动检测（推荐）」，无需手动查找 Bucket 所在地域；同时增强自动检测兜底（无 `GetBucketLocation`/`GetBucketInfo` 权限时通过 `ListObjects` 探测）
+- 修复手动指定错误地域时将 OSS 返回的地域不匹配 403 误判为「连接成功（无读取权限）」或缺少 RAM 权限的问题，改为明确提示实际所在地域
+- CI 工作流补充构建 `beta` 安装包并支持推送 `v*` 标签自动发布 GitHub Release
+
 ## [0.1.0-beta] - 2026-12-11
 
 首个测试版。
@@ -21,5 +30,6 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.1.0-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.1.1-beta...HEAD
+[0.1.1-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.1.0-beta...v0.1.1-beta
 [0.1.0-beta]: https://github.com/st2020-2020/YunxXia/releases/tag/v0.1.0-beta

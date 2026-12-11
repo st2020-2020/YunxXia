@@ -88,4 +88,10 @@ class AccountFormTest {
         val f = AccountForm(type = CredentialType.Sts)
         assertEquals(42L, buildInput(f, 0, existingExpiryMillis = 42L).stsExpiresAtMillis)
     }
+
+    @Test fun manualBucketDefaultsToAutoDetectRegion() {
+        val f = ak.copy(manualOnly = true, bucketName = "my-bucket")
+        assertEquals("", f.bucketRegion)
+        assertEquals(listOf(BucketRef("my-bucket", "")), buildInput(f, nowMillis = 0L).manualBuckets)
+    }
 }
