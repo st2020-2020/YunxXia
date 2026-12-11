@@ -10,7 +10,16 @@ internal enum class PreviewPhase { Loading, Ready, Failed }
 internal sealed interface ContentState {
     data object None : ContentState
     data object Loading : ContentState
-    data class Text(val lines: List<String>, val truncated: Boolean) : ContentState
+    data class Text(
+        val lines: List<String>,
+        val truncated: Boolean,
+        val rawText: String = lines.joinToString("\n"),
+        val textKind: TextKind = TextKind.Plain,
+        val fileExt: String = "",
+        val markdownBlocks: List<MdBlock> = emptyList(),
+        val prettyJsonLines: List<String>? = null,
+        val csv: CsvData? = null,
+    ) : ContentState
     data class PdfDownloading(val doneBytes: Long, val totalBytes: Long) : ContentState
     data class PdfReady(val path: String) : ContentState
     data class Failed(val error: UiError) : ContentState
@@ -41,6 +50,7 @@ internal data class PreviewUiState(
     val busy: Boolean = false,
     val message: String? = null,
     val deleted: Boolean = false,
+    val externalOpenPath: String? = null,
 ) {
     /** The file the bottom actions apply to. */
     val current: FileItem.File?

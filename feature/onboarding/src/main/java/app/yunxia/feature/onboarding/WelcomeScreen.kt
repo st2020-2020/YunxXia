@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.yunxia.core.data.CredentialType
+import app.yunxia.core.designsystem.component.YunxiaBrandMark
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 
@@ -55,12 +56,7 @@ internal fun WelcomeLayout(onAddAccessKey: () -> Unit, onAddSts: () -> Unit, onH
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Box(
-                Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(YunxiaIcons.Bucket, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(40.dp))
-            }
+            YunxiaBrandMark(size = 72.dp)
             Text(
                 "把 OSS 装进口袋",
                 style = MaterialTheme.typography.headlineMedium,

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Brand badge for Android 12+ SplashScreen: visible on both light and dark splash backgrounds. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Rounded squircle badge inside the 72dp splash safe circle -->
+    <path android:pathData="M36,22 H72 A14,14 0 0 1 86,36 V72 A14,14 0 0 1 72,86 H36 A14,14 0 0 1 22,72 V36 A14,14 0 0 1 36,22 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86">
+                <item android:offset="0.0" android:color="#152A75" />
+                <item android:offset="0.52" android:color="#234ED4" />
+                <item android:offset="1.0" android:color="#388BFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Back tray panel -->
+    <path
+        android:fillColor="#88BAE6FD"
+        android:pathData="M41.5,47 H66.5 A5,5 0 0 1 71.5,52 V59 H36.5 V52 A5,5 0 0 1 41.5,47 Z" />
+
+    <!-- Cloud -->
+    <path android:pathData="M41.5,56 C37.5,56 36.0,52.8 36.0,49.2 C36.0,45.4 39.0,42.4 42.8,42.4 C43.4,42.4 43.9,42.5 44.4,42.6 C45.8,37.7 50.2,34.2 55.5,34.2 C61.5,34.2 66.4,38.7 66.9,44.6 C69.9,45.3 72.0,47.9 72.0,50.9 C72.0,53.8 69.6,56.0 66.5,56.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="34"
+                android:endX="54"
+                android:endY="56">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="1.0" android:color="#D6E6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Front chest -->
+    <path android:pathData="M36.5,51.2 H45.2 C47.0,51.2 47.6,55.2 50.0,55.2 H58.0 C60.4,55.2 61.0,51.2 62.8,51.2 H71.5 A3,3 0 0 1 74.5,54.2 V66.5 A8,8 0 0 1 66.5,74.5 H41.5 A8,8 0 0 1 33.5,66.5 V54.2 A3,3 0 0 1 36.5,51.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="51"
+                android:endX="54"
+                android:endY="74.5">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="1.0" android:color="#D6E6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Accent clasp pill -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M49.5,61.8 H58.5 A1.7,1.7 0 0 1 58.5,65.2 H49.5 A1.7,1.7 0 0 1 49.5,61.8 Z" />
+</vector>

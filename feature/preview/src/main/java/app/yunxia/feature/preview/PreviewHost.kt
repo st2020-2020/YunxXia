@@ -1,5 +1,7 @@
 package app.yunxia.feature.preview
 
+import android.content.Intent
+import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -12,12 +14,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.LocalDataGraph
 import app.yunxia.core.data.ObjectRepository
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 import app.yunxia.core.oss.BucketRef
+import java.io.File
 
 private class RepositoryUrls(private val objects: ObjectRepository) : PreviewUrls {
     override fun imageUrl(file: FileItem.File, original: Boolean): String =
@@ -26,6 +30,11 @@ private class RepositoryUrls(private val objects: ObjectRepository) : PreviewUrl
     override fun thumbnailUrl(file: FileItem.File, sizePx: Int): String? = objects.thumbnailUrl(file, sizePx)
     override fun thumbnailCacheKey(file: FileItem.File, sizePx: Int): String = objects.thumbnailCacheKey(file, sizePx)
     override fun mediaUrl(file: FileItem.File): String = objects.previewUrl(file.bucket, file.key)
+
+    override fun resolveRelativeImageUrl(baseFile: FileItem.File, relativePath: String): String? {
+        val resolved = resolveRelativeKey(baseFile.key, relativePath) ?: return null
+        return runCatching { objects.previewUrl(baseFile.bucket, resolved) }.getOrNull()
+    }
 }
 
 /** Wires the ViewModel, immersive system bars and the always-dark theme around [PreviewScreenContent]. */
@@ -55,6 +64,29 @@ internal fun PreviewHost(
         snackbar.showSnackbar(m)
     }
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
+    LaunchedEffect(state.externalOpenPath) {
+        val path = state.externalOpenPath ?: return@LaunchedEffect
+        vm.externalOpenHandled()
+        val file = File(path)
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull()
+        if (uri == null) {
+            snackbar.showSnackbar("无法准备外部打开文件")
+            return@LaunchedEffect
+        }
+        val ext = file.name.substringAfterLast('.', "").lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(Intent.createChooser(intent, "选择打开方式"))
+        } catch (_: Exception) {
+            snackbar.showSnackbar("手机上没有找到可打开此类文件的应用")
+        }
+    }
 
     val media = if (state.phase == PreviewPhase.Ready && (state.kind == PreviewKind.Video || state.kind == PreviewKind.Audio)) {
         val file = state.file
@@ -84,6 +116,7 @@ internal fun PreviewHost(
                 onRetry = vm::retry,
                 onRetryContent = vm::retryContent,
                 onTryArchived = vm::tryArchivedPreview,
+                onOpenExternal = vm::openWithExternalApp,
             ),
             modifier = Modifier.fillMaxSize(),
         )

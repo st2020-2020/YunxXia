@@ -5,8 +5,11 @@ object FileKinds {
     private val video = setOf("mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp")
     private val audio = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus")
     private val text = setOf(
-        "txt", "md", "json", "xml", "yml", "yaml", "csv", "log", "ini", "conf", "properties",
-        "html", "htm", "css", "js", "ts", "kt", "java", "py", "go", "rs", "sh", "sql", "toml",
+        "txt", "md", "markdown", "mdx", "json", "xml", "yml", "yaml", "csv", "tsv", "log",
+        "ini", "conf", "cfg", "properties", "env", "html", "htm", "css", "scss", "less",
+        "js", "jsx", "ts", "tsx", "vue", "kt", "kts", "java", "py", "go", "rs", "c", "cpp",
+        "h", "hpp", "swift", "dart", "rb", "php", "sh", "bash", "zsh", "sql", "toml",
+        "gradle", "diff", "patch",
     )
     private val archive = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "apk")
 

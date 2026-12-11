@@ -33,7 +33,20 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.YUNXIA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/yunxia-upload.jks"
+            echo "YUNXIA_KEYSTORE_PATH=$RUNNER_TEMP/yunxia-upload.jks" >> "$GITHUB_ENV"
+          fi
+
       - name: Build APKs and run unit tests
+        env:
+          YUNXIA_KEYSTORE_PASSWORD: ${{ secrets.YUNXIA_KEYSTORE_PASSWORD }}
+          YUNXIA_KEY_ALIAS: ${{ secrets.YUNXIA_KEY_ALIAS }}
+          YUNXIA_KEY_PASSWORD: ${{ secrets.YUNXIA_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug :app:assembleBeta testDebugUnitTest --stacktrace
 
       - name: Upload test reports

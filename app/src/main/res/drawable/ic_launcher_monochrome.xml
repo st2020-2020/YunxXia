@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean monochrome silhouette for Android 13+ themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Upper cloud silhouette -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M37,46.5 C31.8,46.5 29.5,43.0 29.5,39.5 C29.5,35.5 33.4,32.5 38.4,32.5 C39.2,32.5 39.9,32.6 40.6,32.8 C42.6,27.0 48.5,23.0 55.6,23.0 C63.6,23.0 70.1,28.8 71.0,36.2 C75.2,37.0 78.5,40.0 78.5,43.5 C78.5,45.6 76.8,46.5 73.5,46.5 Z" />
+
+    <!-- Front chest body with carved clasp slot (evenOdd cut-out) -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M30,50 H42 C44.5,50 45.2,55.5 48.5,55.5 H59.5 C62.8,55.5 63.5,50 66,50 H78 A4,4 0 0 1 82,54 V70 A11,11 0 0 1 71,81 H37 A11,11 0 0 1 26,70 V54 A4,4 0 0 1 30,50 Z M47.5,64 H60.5 A2.25,2.25 0 0 1 60.5,68.5 H47.5 A2.25,2.25 0 0 1 47.5,64 Z" />
+</vector>

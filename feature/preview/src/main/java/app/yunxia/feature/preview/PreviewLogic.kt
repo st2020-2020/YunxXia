@@ -43,6 +43,27 @@ internal fun parentPrefix(key: String): String {
     return if (i < 0) "" else key.substring(0, i + 1)
 }
 
+/** Resolves a relative Markdown image path against [baseKey] inside the same OSS bucket. */
+internal fun resolveRelativeKey(baseKey: String, relativePath: String): String? {
+    val clean = relativePath.trim().substringBefore('#').substringBefore('?')
+    if (clean.isEmpty() || clean.contains("://") || clean.startsWith("data:")) return null
+    val baseParts = parentPrefix(baseKey).split('/').filter { it.isNotEmpty() }.toMutableList()
+    val relParts = if (clean.startsWith("/")) {
+        baseParts.clear()
+        clean.trimStart('/').split('/')
+    } else {
+        clean.split('/')
+    }
+    for (seg in relParts) {
+        when (seg) {
+            "", "." -> Unit
+            ".." -> if (baseParts.isNotEmpty()) baseParts.removeAt(baseParts.lastIndex)
+            else -> baseParts += seg
+        }
+    }
+    return baseParts.joinToString("/").takeIf { it.isNotEmpty() }
+}
+
 /** Result of merging the folder listing into a gallery: the image list and the page to start on. */
 internal data class Gallery(val images: List<FileItem.File>, val index: Int)
 

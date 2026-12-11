@@ -55,6 +55,7 @@ internal interface PreviewUrls {
     fun thumbnailUrl(file: FileItem.File, sizePx: Int): String?
     fun thumbnailCacheKey(file: FileItem.File, sizePx: Int): String
     fun mediaUrl(file: FileItem.File): String
+    fun resolveRelativeImageUrl(baseFile: FileItem.File, relativePath: String): String? = null
 }
 
 @Composable

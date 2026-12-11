@@ -122,10 +122,25 @@ internal class PreviewViewModel(
         _state.update { it.copy(content = ContentState.Loading) }
         try {
             val text = objects.readText(bucket, key, TEXT_PREVIEW_LIMIT_BYTES)
-            val lines = withContext(Dispatchers.Default) { chunkLines(text) }
-            _state.update {
-                it.copy(content = ContentState.Text(lines, truncated = file.size > TEXT_PREVIEW_LIMIT_BYTES))
+            val parsed = withContext(Dispatchers.Default) {
+                val ext = file.name.substringAfterLast('.', "").lowercase()
+                val kind = textKindOf(file.name)
+                val lines = chunkLines(text)
+                val mdBlocks = if (kind == TextKind.Markdown) MarkdownParser.parse(text) else emptyList()
+                val prettyJson = if (kind == TextKind.Json) prettyPrintJson(text)?.let { chunkLines(it) } else null
+                val csv = if (kind == TextKind.Csv) parseCsv(text, csvDelimiterOf(file.name)) else null
+                ContentState.Text(
+                    lines = lines,
+                    truncated = file.size > TEXT_PREVIEW_LIMIT_BYTES,
+                    rawText = text,
+                    textKind = kind,
+                    fileExt = ext,
+                    markdownBlocks = mdBlocks,
+                    prettyJsonLines = prettyJson,
+                    csv = csv,
+                )
             }
+            _state.update { it.copy(content = parsed) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -157,7 +172,11 @@ internal class PreviewViewModel(
         }
         val part = File(dir, "$name.part")
         try {
-            withContext(Dispatchers.IO) { streamTo(objects.previewUrl(bucket, key), part, file.size) }
+            withContext(Dispatchers.IO) {
+                streamTo(objects.previewUrl(bucket, key), part, file.size) { done, total ->
+                    _state.update { it.copy(content = ContentState.PdfDownloading(done, total)) }
+                }
+            }
             part.renameTo(target)
             _state.update { it.copy(content = ContentState.PdfReady(target.absolutePath)) }
         } catch (e: CancellationException) {
@@ -179,7 +198,12 @@ internal class PreviewViewModel(
         }
     }
 
-    private suspend fun streamTo(url: String, out: File, expected: Long) {
+    private suspend fun streamTo(
+        url: String,
+        out: File,
+        expected: Long,
+        onProgress: ((done: Long, total: Long) -> Unit)? = null,
+    ) {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
@@ -200,9 +224,9 @@ internal class PreviewViewModel(
                         output.write(buf, 0, n)
                         done += n
                         if (done > PDF_PREVIEW_LIMIT_BYTES) error("too large")
-                        if (done - lastReport >= 256 * 1024) {
+                        if (onProgress != null && done - lastReport >= 256 * 1024) {
                             lastReport = done
-                            _state.update { it.copy(content = ContentState.PdfDownloading(done, total)) }
+                            onProgress(done, total)
                         }
                     }
                 }
@@ -299,6 +323,51 @@ internal class PreviewViewModel(
     fun dismissDialog() = _state.update { it.copy(dialog = null) }
 
     fun messageShown() = _state.update { it.copy(message = null) }
+
+    fun externalOpenHandled() = _state.update { it.copy(externalOpenPath = null) }
+
+    /** Downloads the file into preview cache (reusing PDF cache when ready) to launch an external viewer. */
+    fun openWithExternalApp() {
+        val s = _state.value
+        val file = s.current ?: return
+        if (s.busy) return
+        val existingPdf = (s.content as? ContentState.PdfReady)?.path
+        if (existingPdf != null && File(existingPdf).exists()) {
+            _state.update { it.copy(externalOpenPath = existingPdf) }
+            return
+        }
+        if (file.size > PDF_PREVIEW_LIMIT_BYTES) {
+            _state.update {
+                it.copy(message = "文件超过 50 MB（${formatBytes(file.size)}），请先点击「下载」保存到本地后打开")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            val hash = (file.bucket.name + "/" + file.key + "@" + file.eTag.orEmpty()).hashCode().toUInt().toString(16)
+            val dir = File(File(cacheDir, "preview-open"), hash).apply { mkdirs() }
+            val safeName = file.name.replace('/', '_').replace('\\', '_').ifBlank { "file" }
+            val target = File(dir, safeName)
+            if (target.exists() && target.length() > 0) {
+                _state.update { it.copy(busy = false, externalOpenPath = target.absolutePath) }
+                return@launch
+            }
+            val part = File(dir, "$safeName.part")
+            try {
+                withContext(Dispatchers.IO) { streamTo(objects.previewUrl(file.bucket, file.key), part, file.size) }
+                part.renameTo(target)
+                _state.update { it.copy(busy = false, externalOpenPath = target.absolutePath) }
+            } catch (e: CancellationException) {
+                part.delete()
+                throw e
+            } catch (e: Throwable) {
+                part.delete()
+                _state.update {
+                    it.copy(busy = false, message = "下载失败：${e.toUiError().message}")
+                }
+            }
+        }
+    }
 
     private companion object {
         const val MAX_LIST_PAGES = 10

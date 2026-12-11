@@ -1,18 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 云匣: an open box (匣) with a cloud rising from it. Everything sits inside the 66dp safe zone (21..87). -->
+<!-- 云匣 (Yunxia): a luminous cloud nested inside a precision rounded vault/chest. Safe zone 21..87. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft ambient shadow beneath the chest -->
     <path
-        android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M32,52 V68 A5,5 0 0 0 37,73 H71 A5,5 0 0 0 76,68 V52" />
+        android:fillColor="#330B1742"
+        android:pathData="M31,52 H77 A4,4 0 0 1 82,56 V72 A11,11 0 0 1 71,83.5 H37 A11,11 0 0 1 26,72 V56 A4,4 0 0 1 31,52 Z" />
+
+    <!-- Back rim of the open chest (匣背板) -->
+    <path android:pathData="M37,43 H71 A7,7 0 0 1 78,50 V60 H30 V50 A7,7 0 0 1 37,43 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="43"
+                android:endX="54"
+                android:endY="60">
+                <item android:offset="0.0" android:color="#99BAE6FD" />
+                <item android:offset="1.0" android:color="#6660A5FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sculpted cloud rising from the chest (云) -->
+    <path android:pathData="M37,56 C31.5,56 29.5,51.5 29.5,46.5 C29.5,41.3 33.6,37.2 38.8,37.2 C39.6,37.2 40.3,37.3 41.0,37.5 C42.8,30.8 48.8,26.0 56.0,26.0 C64.2,26.0 70.9,32.2 71.6,40.2 C75.6,41.1 78.5,44.7 78.5,48.8 C78.5,52.8 75.3,56.0 71.0,56.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="26"
+                android:endX="54"
+                android:endY="56">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="0.72" android:color="#EFF6FF" />
+                <item android:offset="1.0" android:color="#CFE2FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle shadow separating cloud from front chest lip -->
     <path
-        android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M41,52 C34,52 34,41 42,41 C43,32 55,30 58,37 C65,35 71,45 67,52" />
-    <path
-        android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
-        android:strokeLineCap="round"
-        android:pathData="M47,62 H61" />
+        android:fillColor="#2617348A"
+        android:pathData="M30,48 H42 C44.5,48 45.2,53.5 48.5,53.5 H59.5 C62.8,53.5 63.5,48 66,48 H78 A4,4 0 0 1 82,52 V56 H26 V52 A4,4 0 0 1 30,48 Z" />
+
+    <!-- Front body of the precision chest with curved tray notch (匣前身) -->
+    <path android:pathData="M30,49 H42 C44.5,49 45.2,54.5 48.5,54.5 H59.5 C62.8,54.5 63.5,49 66,49 H78 A4,4 0 0 1 82,53 V70 A11,11 0 0 1 71,81 H37 A11,11 0 0 1 26,70 V53 A4,4 0 0 1 30,49 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="49"
+                android:endX="54"
+                android:endY="81">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="0.6" android:color="#F1F6FF" />
+                <item android:offset="1.0" android:color="#D6E6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Precision accent clasp pill on chest front -->
+    <path android:pathData="M47.75,63.5 H60.25 A2.25,2.25 0 0 1 60.25,68 H47.75 A2.25,2.25 0 0 1 47.75,63.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="45.5"
+                android:startY="65.75"
+                android:endX="62.5"
+                android:endY="65.75">
+                <item android:offset="0.0" android:color="#2563EB" />
+                <item android:offset="1.0" android:color="#0EA5E9" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

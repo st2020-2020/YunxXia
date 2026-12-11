@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -86,6 +87,7 @@ internal class PreviewCallbacks(
     val onRetry: () -> Unit = {},
     val onRetryContent: () -> Unit = {},
     val onTryArchived: () -> Unit = {},
+    val onOpenExternal: () -> Unit = {},
 )
 
 private val BarContentPadding = PaddingValues(horizontal = 4.dp)
@@ -163,9 +165,9 @@ private fun BoxScope.ReadyContent(
         PreviewKind.Image -> if (pagerState != null) ImagePager(state, pagerState, urls, cb, onToggleChrome)
         PreviewKind.Video -> if (media != null) VideoPane(media, onToggleChrome)
         PreviewKind.Audio -> if (media != null) AudioPane(file.name, media)
-        PreviewKind.Text, PreviewKind.Pdf -> ContentBody(state, topInset, bottomInset, onToggleChrome, cb)
+        PreviewKind.Text, PreviewKind.Pdf -> ContentBody(state, urls, topInset, bottomInset, onToggleChrome, cb)
         PreviewKind.Archived -> Box(Modifier.fillMaxSize().padding(top = topInset)) { ArchivedMessage(cb.onTryArchived) }
-        PreviewKind.Unsupported -> UnsupportedPane(file, cb.onDownload, Modifier.padding(top = topInset))
+        PreviewKind.Unsupported -> UnsupportedPane(file, cb.onOpenExternal, cb.onDownload, Modifier.padding(top = topInset))
     }
 
     AnimatedVisibility(showChrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
@@ -197,7 +199,7 @@ private fun BoxScope.ReadyContent(
             if ((state.kind == PreviewKind.Video || state.kind == PreviewKind.Audio) && media != null) {
                 MediaControls(media, Modifier.padding(vertical = 4.dp))
             }
-            ActionBar(cb)
+            ActionBar(showOpenExternal = state.kind == PreviewKind.Pdf || state.kind == PreviewKind.Text, cb = cb)
         }
     }
 }
@@ -239,13 +241,20 @@ private fun ImagePager(
 }
 
 @Composable
-private fun ContentBody(state: PreviewUiState, topInset: Dp, bottomInset: Dp, onTap: () -> Unit, cb: PreviewCallbacks) {
+private fun ContentBody(
+    state: PreviewUiState,
+    urls: PreviewUrls,
+    topInset: Dp,
+    bottomInset: Dp,
+    onTap: () -> Unit,
+    cb: PreviewCallbacks,
+) {
     when (val c = state.content) {
         ContentState.None, ContentState.Loading ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(36.dp), color = PreviewColors.OnBackground, strokeWidth = 2.dp)
             }
-        is ContentState.Text -> TextPane(c, topInset, bottomInset)
+        is ContentState.Text -> TextPane(c, state.current, urls, topInset, bottomInset)
         is ContentState.PdfDownloading -> PdfDownloadingPane(c.doneBytes, c.totalBytes)
         is ContentState.PdfReady -> PdfPane(c.path, topInset, bottomInset, onTap, onOpenFailed = cb.onRetryContent)
         is ContentState.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -260,7 +269,12 @@ private fun ContentBody(state: PreviewUiState, topInset: Dp, bottomInset: Dp, on
 }
 
 @Composable
-private fun UnsupportedPane(file: FileItem.File, onDownload: () -> Unit, modifier: Modifier = Modifier) {
+private fun UnsupportedPane(
+    file: FileItem.File,
+    onOpenExternal: () -> Unit,
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -272,10 +286,19 @@ private fun UnsupportedPane(file: FileItem.File, onDownload: () -> Unit, modifie
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
         Text(formatBytes(file.size), color = PreviewColors.Muted, style = MaterialTheme.typography.bodyMedium)
-        Text("暂不支持预览这种文件", color = PreviewColors.Muted, style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = onDownload, modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
-            Icon(YunxiaIcons.Download, null, Modifier.size(18.dp))
-            Text("下载", Modifier.padding(start = 8.dp))
+        Text("暂不支持内置预览这种文件", color = PreviewColors.Muted, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(onClick = onOpenExternal, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(YunxiaIcons.ExternalLink, null, Modifier.size(18.dp))
+                Text("用其他应用打开", Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(onClick = onDownload, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(YunxiaIcons.Download, null, Modifier.size(18.dp))
+                Text("下载", Modifier.padding(start = 8.dp))
+            }
         }
     }
 }
@@ -326,8 +349,11 @@ private fun TopBar(title: String, subtitle: String?, onBack: () -> Unit, onInfo:
 }
 
 @Composable
-private fun ActionBar(cb: PreviewCallbacks) {
+private fun ActionBar(showOpenExternal: Boolean, cb: PreviewCallbacks) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        if (showOpenExternal) {
+            ActionItem(YunxiaIcons.ExternalLink, "其他应用", PreviewColors.OnBackground, cb.onOpenExternal)
+        }
         ActionItem(YunxiaIcons.Link, "分享链接", PreviewColors.OnBackground, cb.onShare)
         ActionItem(YunxiaIcons.Download, "下载", PreviewColors.OnBackground, cb.onDownload)
         ActionItem(YunxiaIcons.Trash, "删除", PreviewColors.Danger, cb.onDelete)

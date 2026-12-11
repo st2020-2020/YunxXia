@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -155,6 +157,9 @@ internal fun PdfPane(
     val aspects by produceState<List<Float>>(emptyList(), doc) { value = doc.aspects() }
     val zoom = rememberZoomState()
     val listState = rememberLazyListState()
+    val currentPage by remember(doc.pageCount) {
+        derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceIn(1, doc.pageCount.coerceAtLeast(1)) }
+    }
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val targetPx = with(density) { (maxWidth * 1.5f).roundToPx() }.coerceIn(480, 1800)
@@ -171,6 +176,18 @@ internal fun PdfPane(
                     PdfPage(doc, index, aspects.getOrNull(index) ?: PdfDoc.DEFAULT_ASPECT, targetPx)
                 }
             }
+        }
+        if (doc.pageCount > 1) {
+            Text(
+                text = "$currentPage / ${doc.pageCount}",
+                color = PreviewColors.OnBackground,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = topInset + 8.dp, end = 16.dp)
+                    .background(PreviewColors.Pill, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
     }
 }

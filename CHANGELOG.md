@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## [0.2.0-beta] - 2026-12-11
+
+### 新增与优化
+
+- **支持覆盖升级**：CI 接入固定签名证书（通过 GitHub Secrets 注入），从 `0.2.0-beta` 起所有新版本均可直接覆盖安装升级，保留账号、设置与传输记录
+- **全新品牌图标**：重新设计云匣（云 + 精密圆角匣体）多层次渐变自适应图标、Android 13+ 单色主题图标、亮/暗双模式启动页图标，以及欢迎页/锁屏页品牌徽标
+- **Markdown 富文本预览**：`.md` / `.markdown` 默认渲染为排版清晰的阅读视图（标题、加粗/斜体/删除线、行内代码、可点击链接、OSS 相对路径/网络图片、带语言标签与一键复制的代码块、引用块、任务列表、表格），支持一键切换「阅读 / 源码」
+- **文本/代码/数据预览全面增强**：
+  - `.csv` / `.tsv` 默认以横向可滚表格展示（支持切换源码）
+  - `.json` 自动缩进格式化美化展示（支持切换原始视图）
+  - 源码与配置文件支持暗色语法高亮与不可选行号列
+  - 顶部工具栏新增自动换行开关、字号调节（`A-` / `A+`）与一键复制全文
+- **PDF 与其他格式预览增强**：PDF 新增悬浮页码指示器；不支持内置预览的文件（如 `.xlsx` / `.docx` / `.pptx` 等）及 PDF/文本文件新增通过 `FileProvider` 一键「用其他应用打开」
+
 ## [0.1.1-beta] - 2026-12-11
 
 ### 优化与修复
@@ -30,6 +44,7 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.1.1-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.2.0-beta...HEAD
+[0.2.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.1.1-beta...v0.2.0-beta
 [0.1.1-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.1.0-beta...v0.1.1-beta
 [0.1.0-beta]: https://github.com/st2020-2020/YunxXia/releases/tag/v0.1.0-beta
