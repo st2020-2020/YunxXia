@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Camera captures are written to cache/upload_camera/ and handed to the camera app through this provider. -->
+        <provider
+            android:name="app.yunxia.feature.upload.UploadFileProvider"
+            android:authorities="${applicationId}.yunxia.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/yunxia_upload_paths" />
+        </provider>
+    </application>
+</manifest>
