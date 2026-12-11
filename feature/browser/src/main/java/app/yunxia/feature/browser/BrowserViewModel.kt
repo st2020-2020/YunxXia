@@ -1,0 +1,632 @@
+package app.yunxia.feature.browser
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.yunxia.core.data.AppException
+import app.yunxia.core.data.BucketRepository
+import app.yunxia.core.data.DeleteEstimate
+import app.yunxia.core.data.ErrorKind
+import app.yunxia.core.data.FileDetails
+import app.yunxia.core.data.FileItem
+import app.yunxia.core.data.Location
+import app.yunxia.core.data.ObjectRepository
+import app.yunxia.core.data.SettingsRepository
+import app.yunxia.core.data.ShareRequest
+import app.yunxia.core.data.SortOrder
+import app.yunxia.core.data.TransferDirection
+import app.yunxia.core.data.TransferRepository
+import app.yunxia.core.data.TransferStatus
+import app.yunxia.core.data.TransferTask
+import app.yunxia.core.data.UiError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class DetailState(
+    val file: FileItem.File,
+    val details: FileDetails? = null,
+    val loading: Boolean = true,
+    val error: UiError? = null,
+)
+
+sealed interface BrowserDialog {
+    data object NewFolder : BrowserDialog
+    data class Rename(val file: FileItem.File) : BrowserDialog
+    data class Delete(
+        val items: List<FileItem>,
+        val estimate: DeleteEstimate? = null,
+        val error: UiError? = null,
+        val deleting: Boolean = false,
+    ) : BrowserDialog
+    data class DownloadConfirm(val files: List<FileItem.File>, val bytes: Long) : BrowserDialog
+    data class PickTarget(val move: Boolean, val items: List<FileItem>) : BrowserDialog
+}
+
+sealed interface BrowserEffect {
+    data class Message(val text: String, val viewTransfers: Boolean = false) : BrowserEffect
+    data class CopyText(val text: String, val message: String) : BrowserEffect
+}
+
+data class BrowserUiState(
+    val location: Location,
+    /** Filtered and sorted rows (search results while searching). */
+    val items: List<FileItem> = emptyList(),
+    val loadedCount: Int = 0,
+    val hasMore: Boolean = false,
+    val initialLoading: Boolean = true,
+    val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loadingAll: Boolean = false,
+    val error: UiError? = null,
+    val filter: TypeFilter = TypeFilter.All,
+    val sort: SortOrder = SortOrder(),
+    val viewMode: ViewMode = ViewMode.List,
+    val gridColumns: Int = 3,
+    val showThumbnails: Boolean = true,
+    val searchActive: Boolean = false,
+    val query: String = "",
+    val searching: Boolean = false,
+    val selection: Set<String> = emptySet(),
+    val selectedBytes: Long = 0,
+    val uploads: List<TransferTask> = emptyList(),
+    val detail: DetailState? = null,
+    val dialog: BrowserDialog? = null,
+    val isFavorite: Boolean = false,
+    val favoriteLocations: Set<Location> = emptySet(),
+    val busy: Boolean = false,
+) {
+    val selectionMode: Boolean get() = selection.isNotEmpty()
+}
+
+class BrowserViewModel(
+    val location: Location,
+    private val objects: ObjectRepository,
+    private val transfers: TransferRepository,
+    private val settings: SettingsRepository,
+    private val buckets: BucketRepository,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
+
+    private data class Core(
+        val raw: List<FileItem> = emptyList(),
+        val nextToken: String? = null,
+        val initialLoading: Boolean = true,
+        val refreshing: Boolean = false,
+        val loadingMore: Boolean = false,
+        val loadingAll: Boolean = false,
+        val error: UiError? = null,
+        val filter: TypeFilter = TypeFilter.All,
+        val viewMode: ViewMode = lastViewMode,
+        val searchActive: Boolean = false,
+        val query: String = "",
+        val searching: Boolean = false,
+        val searchRaw: List<FileItem> = emptyList(),
+        val searchToken: String? = null,
+        val selection: Set<String> = emptySet(),
+        val detail: DetailState? = null,
+        val dialog: BrowserDialog? = null,
+        val busy: Boolean = false,
+    )
+
+    private val core = MutableStateFlow(Core())
+    private val uploadTasks = MutableStateFlow<List<TransferTask>>(emptyList())
+    private val effectChannel = Channel<BrowserEffect>(Channel.BUFFERED)
+    val effects = effectChannel.receiveAsFlow()
+
+    private var refreshJob: Job? = null
+    private var moreJob: Job? = null
+    private var searchJob: Job? = null
+    private var allJob: Job? = null
+
+    val uiState: StateFlow<BrowserUiState> = combine(
+        core, settings.settings, uploadTasks, buckets.favorites,
+    ) { c, s, uploads, favorites ->
+        val source = if (c.searchActive) c.searchRaw else c.raw
+        val items = arrangeItems(source, c.filter, s.sortOrder)
+        BrowserUiState(
+            location = location,
+            items = items,
+            loadedCount = source.size,
+            hasMore = if (c.searchActive) c.searchToken != null else c.nextToken != null,
+            initialLoading = c.initialLoading,
+            refreshing = c.refreshing,
+            loadingMore = c.loadingMore,
+            loadingAll = c.loadingAll,
+            error = c.error,
+            filter = c.filter,
+            sort = s.sortOrder,
+            viewMode = c.viewMode,
+            gridColumns = s.gridColumns.coerceIn(2, 5),
+            showThumbnails = s.showThumbnails,
+            searchActive = c.searchActive,
+            query = c.query,
+            searching = c.searching,
+            selection = c.selection,
+            selectedBytes = selectedBytes(source, c.selection),
+            uploads = uploads,
+            detail = c.detail,
+            dialog = c.dialog,
+            isFavorite = favorites.any { it.location == location },
+            favoriteLocations = favorites.map { it.location }.toSet(),
+            busy = c.busy,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserUiState(location))
+
+    init {
+        viewModelScope.launch {
+            val cached = try { objects.cachedPage(location) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            if (cached != null) {
+                core.update { it.copy(raw = cached.items, nextToken = cached.nextToken, initialLoading = false) }
+            }
+            refresh(silent = cached != null)
+        }
+        viewModelScope.launch {
+            var previous = emptySet<String>()
+            transfers.tasks.collect { all ->
+                val here = all.filter { it.isUploadHere() }
+                val active = here.filter { it.status.isActive() }
+                uploadTasks.value = active
+                val ids = active.map { it.id }.toSet()
+                // A task that left the active set finished (or was cancelled): show the new file.
+                if ((previous - ids).isNotEmpty()) refresh(silent = true)
+                previous = ids
+            }
+        }
+    }
+
+    private fun TransferTask.isUploadHere(): Boolean =
+        direction == TransferDirection.Upload && bucket == location.bucket &&
+            key.startsWith(location.prefix) && !key.removePrefix(location.prefix).contains('/')
+
+    private fun TransferStatus.isActive() = when (this) {
+        TransferStatus.Queued, TransferStatus.Running, TransferStatus.Paused, TransferStatus.WaitingForWifi -> true
+        else -> false
+    }
+
+    // ---------- Loading ----------
+
+    fun refresh(silent: Boolean = false) {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            core.update { it.copy(refreshing = !silent && !it.initialLoading, initialLoading = it.initialLoading && it.raw.isEmpty()) }
+            try {
+                val page = objects.listPage(location)
+                core.update { it.copy(raw = page.items, nextToken = page.nextToken, error = null, initialLoading = false, refreshing = false) }
+                if (core.value.searchActive && core.value.query.isNotBlank()) runSearch(core.value.query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val err = e.toUiError()
+                core.update { it.copy(error = err.takeIf { _ -> it.raw.isEmpty() }, initialLoading = false, refreshing = false) }
+                if (core.value.raw.isNotEmpty()) message(err.title)
+            }
+        }
+    }
+
+    fun loadMore() {
+        val c = core.value
+        if (moreJob?.isActive == true || c.initialLoading || c.refreshing) return
+        if (c.searchActive) {
+            val token = c.searchToken ?: return
+            moreJob = viewModelScope.launch {
+                core.update { it.copy(loadingMore = true) }
+                try {
+                    val page = objects.search(location, c.query, token)
+                    core.update { it.copy(searchRaw = it.searchRaw + page.items, searchToken = page.nextToken, loadingMore = false) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    core.update { it.copy(loadingMore = false) }
+                    message(e.toUiError().title)
+                }
+            }
+        } else {
+            val token = c.nextToken ?: return
+            moreJob = viewModelScope.launch {
+                core.update { it.copy(loadingMore = true) }
+                try {
+                    val page = objects.listPage(location, token)
+                    core.update { it.copy(raw = it.raw + page.items, nextToken = page.nextToken, loadingMore = false) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    core.update { it.copy(loadingMore = false) }
+                    message(e.toUiError().title)
+                }
+            }
+        }
+    }
+
+    /** 加载全部: keeps paging until the listing ends. */
+    fun loadAll() {
+        if (allJob?.isActive == true) return
+        allJob = viewModelScope.launch {
+            core.update { it.copy(loadingAll = true) }
+            try {
+                fun token(c: Core) = if (c.searchActive) c.searchToken else c.nextToken
+                var guard = 0
+                while (guard++ < 10_000) {
+                    val before = token(core.value) ?: break
+                    moreJob?.join()
+                    loadMore()
+                    moreJob?.join()
+                    if (token(core.value) == before) break
+                }
+            } finally {
+                core.update { it.copy(loadingAll = false) }
+            }
+        }
+    }
+
+    // ---------- View options ----------
+
+    fun setFilter(filter: TypeFilter) = core.update { it.copy(filter = filter) }
+
+    fun setViewMode(mode: ViewMode) {
+        lastViewMode = mode
+        core.update { it.copy(viewMode = mode) }
+    }
+
+    fun setSort(order: SortOrder) {
+        viewModelScope.launch { settings.update { it.copy(sortOrder = order) } }
+    }
+
+    // ---------- Search ----------
+
+    fun setSearchActive(active: Boolean) {
+        searchJob?.cancel()
+        core.update {
+            if (active) it.copy(searchActive = true, selection = emptySet())
+            else it.copy(searchActive = false, query = "", searchRaw = emptyList(), searchToken = null, searching = false)
+        }
+    }
+
+    fun setQuery(query: String) {
+        core.update { it.copy(query = query) }
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            core.update { it.copy(searchRaw = emptyList(), searchToken = null, searching = false) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(350)
+            runSearch(query)
+        }
+    }
+
+    private suspend fun runSearch(query: String) {
+        core.update { it.copy(searching = true) }
+        try {
+            val page = objects.search(location, query.trim())
+            core.update {
+                if (it.query != query) it else it.copy(searchRaw = page.items, searchToken = page.nextToken, searching = false)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            core.update { it.copy(searching = false) }
+            message(e.toUiError().title)
+        }
+    }
+
+    // ---------- Selection ----------
+
+    fun enterSelection(key: String) = core.update { it.copy(selection = setOf(key)) }
+
+    fun toggleSelection(key: String) = core.update {
+        it.copy(selection = if (key in it.selection) it.selection - key else it.selection + key)
+    }
+
+    fun setSelection(keys: Set<String>) = core.update { it.copy(selection = keys) }
+
+    fun clearSelection() = core.update { it.copy(selection = emptySet()) }
+
+    fun toggleSelectAll() {
+        val visible = uiState.value.items.map { it.selectionKey() }.toSet()
+        core.update { it.copy(selection = if (it.selection.containsAll(visible)) emptySet() else visible) }
+    }
+
+    private fun currentSelected(): List<FileItem> {
+        val c = core.value
+        val source = if (c.searchActive) c.searchRaw else c.raw
+        return selectedItems(source, c.selection)
+    }
+
+    // ---------- Detail ----------
+
+    fun openDetail(file: FileItem.File) {
+        core.update { it.copy(detail = DetailState(file)) }
+        loadDetails(file)
+    }
+
+    fun retryDetail() {
+        val d = core.value.detail ?: return
+        core.update { it.copy(detail = d.copy(loading = true, error = null)) }
+        loadDetails(d.file)
+    }
+
+    private fun loadDetails(file: FileItem.File) {
+        viewModelScope.launch {
+            try {
+                val details = objects.details(file.bucket, file.key)
+                core.update { c -> c.copy(detail = c.detail?.takeIf { it.file.key == file.key }?.copy(details = details, loading = false)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                core.update { c -> c.copy(detail = c.detail?.takeIf { it.file.key == file.key }?.copy(loading = false, error = e.toUiError())) }
+            }
+        }
+    }
+
+    fun closeDetail() = core.update { it.copy(detail = null) }
+
+    // ---------- Dialog entry points ----------
+
+    fun dismissDialog() = core.update { it.copy(dialog = null) }
+
+    fun showNewFolder() = core.update { it.copy(dialog = BrowserDialog.NewFolder) }
+
+    fun showRename(file: FileItem.File) = core.update { it.copy(detail = null, dialog = BrowserDialog.Rename(file)) }
+
+    fun showPicker(move: Boolean, items: List<FileItem>) =
+        core.update { it.copy(detail = null, dialog = BrowserDialog.PickTarget(move, items)) }
+
+    fun showPickerForSelection(move: Boolean) = showPicker(move, currentSelected())
+
+    fun requestDeleteSelection() = requestDelete(currentSelected())
+
+    fun requestDelete(items: List<FileItem>) {
+        if (items.isEmpty()) return
+        core.update { it.copy(detail = null, dialog = BrowserDialog.Delete(items)) }
+        viewModelScope.launch {
+            val keys = items.filterIsInstance<FileItem.File>().map { it.key }
+            val prefixes = items.filterIsInstance<FileItem.Folder>().map { it.location.prefix }
+            try {
+                val estimate = objects.estimateDelete(location.bucket, keys, prefixes)
+                core.update { c ->
+                    val d = c.dialog as? BrowserDialog.Delete
+                    if (d?.items == items) c.copy(dialog = d.copy(estimate = estimate)) else c
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                core.update { c ->
+                    val d = c.dialog as? BrowserDialog.Delete
+                    if (d?.items == items) c.copy(dialog = d.copy(error = e.toUiError())) else c
+                }
+            }
+        }
+    }
+
+    // ---------- Actions ----------
+
+    fun createFolder(name: String) {
+        core.update { it.copy(dialog = null) }
+        viewModelScope.launch {
+            try {
+                objects.createFolder(location, name.trim())
+                message("已新建文件夹「${name.trim()}」")
+                refresh(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            }
+        }
+    }
+
+    fun rename(file: FileItem.File, newName: String) {
+        core.update { it.copy(dialog = null) }
+        viewModelScope.launch {
+            try {
+                objects.rename(file.bucket, file.key, newName.trim())
+                message("已重命名为「${newName.trim()}」")
+                refresh(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            }
+        }
+    }
+
+    fun confirmDelete() {
+        val d = core.value.dialog as? BrowserDialog.Delete ?: return
+        val estimate = d.estimate ?: return
+        core.update { it.copy(dialog = d.copy(deleting = true)) }
+        viewModelScope.launch {
+            val keys = d.items.filterIsInstance<FileItem.File>().map { it.key }
+            val prefixes = d.items.filterIsInstance<FileItem.Folder>().map { it.location.prefix }
+            try {
+                val taskId = objects.delete(location.bucket, keys, prefixes)
+                core.update { it.copy(dialog = null, selection = emptySet()) }
+                if (taskId != null) message("删除已转入后台，可在「传输」中查看进度", viewTransfers = true)
+                else message("已删除 ${estimate.objectCount} 个对象")
+                refresh(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                core.update { it.copy(dialog = null) }
+                message(e.toUiError().title)
+            }
+        }
+    }
+
+    /** Downloads files from the selection; folders cannot be downloaded and are skipped with a note. */
+    fun downloadSelection() {
+        val items = currentSelected()
+        val files = items.filterIsInstance<FileItem.File>()
+        val skipped = items.size - files.size
+        download(files, skipped)
+    }
+
+    fun download(files: List<FileItem.File>, skippedFolders: Int = 0) {
+        if (files.isEmpty()) {
+            message("文件夹暂不支持下载，请进入文件夹后选择文件")
+            return
+        }
+        val bytes = files.sumOf { it.size }
+        if (transfers.shouldConfirmDownload(bytes)) {
+            core.update { it.copy(detail = null, dialog = BrowserDialog.DownloadConfirm(files, bytes)) }
+        } else {
+            enqueueDownloads(files, skippedFolders, wifiOnly = false)
+        }
+    }
+
+    fun confirmDownload(wifiOnly: Boolean) {
+        val d = core.value.dialog as? BrowserDialog.DownloadConfirm ?: return
+        core.update { it.copy(dialog = null) }
+        enqueueDownloads(d.files, 0, wifiOnly)
+    }
+
+    private fun enqueueDownloads(files: List<FileItem.File>, skippedFolders: Int, wifiOnly: Boolean) {
+        core.update { it.copy(detail = null, selection = emptySet()) }
+        viewModelScope.launch {
+            try {
+                if (wifiOnly) settings.update { it.copy(bigDownloadWifiOnly = true) }
+                files.forEach { transfers.enqueueDownload(it) }
+                val extra = if (skippedFolders > 0) "，已跳过 $skippedFolders 个文件夹" else ""
+                message("已加入下载$extra", viewTransfers = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            }
+        }
+    }
+
+    /** Copies default-format share links of the selected files (newline separated). */
+    fun copySelectionLinks() = copyLinks(currentSelected().filterIsInstance<FileItem.File>(), clearSelection = true)
+
+    fun copyLinks(files: List<FileItem.File>, clearSelection: Boolean = false) {
+        if (files.isEmpty()) {
+            message("请选择文件，文件夹没有链接")
+            return
+        }
+        viewModelScope.launch {
+            core.update { it.copy(busy = true) }
+            try {
+                val s = settings.settings.value
+                val expiry = initialExpiry(s.defaultShareExpiry.seconds, objects.maxShareExpirySeconds())
+                val request = ShareRequest(expiry, s.defaultLinkFormat, s.customDomain)
+                val links = files.map { objects.shareLink(it.bucket, it.key, request).formatted }
+                if (clearSelection) core.update { it.copy(selection = emptySet()) }
+                val msg = if (files.size == 1) "链接已复制" else "已复制 ${files.size} 个链接"
+                effectChannel.send(BrowserEffect.CopyText(links.joinToString("\n"), msg))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            } finally {
+                core.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun copyPath(file: FileItem.File) {
+        viewModelScope.launch {
+            effectChannel.send(BrowserEffect.CopyText("oss://${file.bucket.name}/${file.key}", "路径已复制"))
+        }
+    }
+
+    fun onTargetPicked(target: Location) {
+        val d = core.value.dialog as? BrowserDialog.PickTarget ?: return
+        core.update { it.copy(dialog = null) }
+        val files = d.items.filterIsInstance<FileItem.File>()
+        val folders = d.items.filterIsInstance<FileItem.Folder>()
+        if (target.bucket != location.bucket) {
+            message("暂不支持跨 Bucket 操作，请选择当前 Bucket 内的文件夹")
+            return
+        }
+        if (folders.any { isMoveIntoSelf(it.location.prefix, target, location) }) {
+            message("不能把文件夹移动到它自己里面")
+            return
+        }
+        if (target == location) {
+            message(if (d.move) "已经在这个文件夹里了" else "目标就是当前文件夹，请选择其他文件夹")
+            return
+        }
+        viewModelScope.launch {
+            core.update { it.copy(busy = true) }
+            try {
+                val keys = files.map { it.key }
+                val taskId = if (d.move) {
+                    objects.move(location.bucket, keys, folders.map { it.location.prefix }, target)
+                } else {
+                    // Folder prefixes (ending in "/") are copied recursively by the repository.
+                    objects.copy(location.bucket, keys + folders.map { it.location.prefix }, target)
+                }
+                core.update { it.copy(selection = emptySet()) }
+                val verb = if (d.move) "移动" else "复制"
+                if (taskId != null) message("已在后台$verb，可在「传输」中查看进度", viewTransfers = true)
+                else message("已${verb} ${d.items.size} 项到「${target.displayName}」")
+                refresh(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            } finally {
+                core.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun toggleFavorite(target: Location = location) {
+        viewModelScope.launch {
+            try {
+                if (buckets.favorites.value.any { it.location == target }) {
+                    buckets.removeFavorite(target)
+                    message("已取消常用")
+                } else {
+                    buckets.addFavorite(target)
+                    message("已收藏「${target.displayName}」到常用位置")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            }
+        }
+    }
+
+    fun pauseOrResume(task: TransferTask) {
+        viewModelScope.launch {
+            try {
+                if (task.status == TransferStatus.Paused) transfers.resume(task.id) else transfers.pause(task.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            }
+        }
+    }
+
+    // ---------- Helpers ----------
+
+    private fun message(text: String, viewTransfers: Boolean = false) {
+        effectChannel.trySend(BrowserEffect.Message(text, viewTransfers))
+    }
+
+    private fun Throwable.toUiError(): UiError = (this as? AppException)?.error ?: UiError(
+        kind = ErrorKind.Unknown,
+        title = "操作失败",
+        message = this.message ?: "发生了未知错误，请重试",
+        retryable = true,
+    )
+
+    companion object {
+        /** List/grid choice is remembered across folders for the life of the process. */
+        @Volatile
+        var lastViewMode: ViewMode = ViewMode.List
+
+    }
+}
