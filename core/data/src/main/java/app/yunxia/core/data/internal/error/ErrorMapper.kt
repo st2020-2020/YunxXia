@@ -169,7 +169,7 @@ internal object ErrorMapper {
             return UiError(
                 kind = ErrorKind.Unknown,
                 title = "Bucket 所在地域不匹配",
-                message = "Bucket $bucket实际位于 $regionHint，与当前选择的地域不一致。请将「Bucket 所在地域」改为「自动检测」或对应地域后重试。",
+                message = "Bucket ${bucket}实际位于 $regionHint，与当前选择的地域不一致。请将「Bucket 所在地域」改为「自动检测」或对应地域后重试。",
                 retryable = false,
             )
         }
