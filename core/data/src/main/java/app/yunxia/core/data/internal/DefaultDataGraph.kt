@@ -1,0 +1,65 @@
+package app.yunxia.core.data.internal
+
+import android.content.Context
+import androidx.room.Room
+import app.yunxia.core.data.DataGraph
+import app.yunxia.core.data.DataGraphProvider
+import app.yunxia.core.data.internal.account.AccountRepositoryImpl
+import app.yunxia.core.data.internal.account.SecretVault
+import app.yunxia.core.data.internal.bucket.AclCache
+import app.yunxia.core.data.internal.bucket.BucketRepositoryImpl
+import app.yunxia.core.data.internal.objects.ObjectRepositoryImpl
+import app.yunxia.core.data.internal.objects.PageCache
+import app.yunxia.core.data.internal.settings.SettingsRepositoryImpl
+import app.yunxia.core.data.internal.store.PrefsStore
+import app.yunxia.core.data.internal.transfer.TransferEngine
+import app.yunxia.core.data.internal.transfer.TransferRepositoryImpl
+import app.yunxia.core.data.internal.transfer.db.YunxiaDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+
+internal class DefaultDataGraph private constructor(context: Context) : DataGraph {
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val store = PrefsStore(app)
+    private val aclCache = AclCache()
+    private val pageCache = PageCache(File(app.cacheDir, "yunxia/pages"))
+    private val database by lazy {
+        Room.databaseBuilder(app, YunxiaDatabase::class.java, "yunxia.db").build()
+    }
+
+    override val settings = SettingsRepositoryImpl(store)
+    override val accounts = AccountRepositoryImpl(app, store, SecretVault())
+    override val buckets = BucketRepositoryImpl(accounts, store, File(app.filesDir, "yunxia/buckets"), aclCache, scope)
+    val transferRepository = TransferRepositoryImpl(app, database.transfers(), accounts, settings, scope)
+    override val transfers get() = transferRepository
+    override val objects = ObjectRepositoryImpl(accounts, settings, aclCache, pageCache) { transferRepository }
+    override val appLock = AppLockImpl(settings, scope)
+    val transferEngine = TransferEngine(app, transferRepository, accounts, settings, aclCache, pageCache)
+
+    init {
+        accounts.onRemoved = { id ->
+            pageCache.forget(id)
+            scope.launch {
+                buckets.forget(id)
+                transferRepository.forgetAccount(id)
+            }
+        }
+    }
+
+    companion object {
+        @Volatile private var instance: DefaultDataGraph? = null
+
+        fun create(context: Context): DefaultDataGraph = instance ?: synchronized(this) {
+            instance ?: DefaultDataGraph(context).also { instance = it }
+        }
+
+        /** For workers and receivers: the Application's graph, or a new one if it was never created. */
+        fun get(context: Context): DefaultDataGraph = instance
+            ?: ((context.applicationContext as? DataGraphProvider)?.dataGraph as? DefaultDataGraph)
+            ?: create(context)
+    }
+}

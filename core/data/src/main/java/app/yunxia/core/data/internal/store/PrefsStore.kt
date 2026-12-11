@@ -1,0 +1,54 @@
+package app.yunxia.core.data.internal.store
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import java.io.IOException
+
+/** Shared JSON configuration: tolerant of fields/enum constants added or removed between versions. */
+internal val AppJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    encodeDefaults = true
+    explicitNulls = false
+}
+
+/** The one Preferences DataStore of the app (settings, account metadata, favorites). */
+internal class PrefsStore(context: Context) {
+    private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        produceFile = { context.preferencesDataStoreFile("yunxia") },
+    )
+
+    /** Snapshot read once, synchronously, when the graph is created. */
+    val initial: Preferences = runBlocking(Dispatchers.IO) { read() }
+
+    suspend fun read(): Preferences = dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .first()
+
+    suspend fun edit(block: (MutablePreferences) -> Unit) {
+        dataStore.edit { block(it) }
+    }
+
+    companion object {
+        val SETTINGS = stringPreferencesKey("settings")
+        val ACCOUNTS = stringPreferencesKey("accounts")
+        fun favoritesKey(accountId: String) = stringPreferencesKey("favorites_$accountId")
+    }
+}

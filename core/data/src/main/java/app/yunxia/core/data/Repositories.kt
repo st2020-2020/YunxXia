@@ -1,0 +1,119 @@
+package app.yunxia.core.data
+
+import app.yunxia.core.oss.BucketRef
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Contracts used by the feature modules. All suspend functions are main-safe and throw
+ * [AppException] (wrapping a [UiError]) on failure.
+ */
+class AppException(val error: UiError, cause: Throwable? = null) : Exception(error.title, cause)
+
+interface AccountRepository {
+    val accounts: StateFlow<List<Account>>
+    val current: StateFlow<Account?>
+
+    /** Tries ListBuckets (or HEAD on manual buckets), reads a test object list, measures clock skew. Never throws. */
+    suspend fun testConnection(input: AccountInput): ConnectionTestResult
+
+    /**
+     * Edit screen variant: blank secret fields in [input] mean "use the stored value of account [id]",
+     * with the same rules as [update]. Never throws.
+     */
+    suspend fun testConnection(id: String, input: AccountInput): ConnectionTestResult = testConnection(input)
+
+    /** Saves secrets in the Keystore-backed vault and makes the new account current. */
+    suspend fun add(input: AccountInput): Account
+
+    /** Blank secret fields in [input] mean "keep the stored value". */
+    suspend fun update(id: String, input: AccountInput): Account
+    suspend fun remove(id: String)
+    suspend fun switchTo(id: String)
+}
+
+interface BucketRepository {
+    /** Buckets of the current account: cached value first, then refreshed. */
+    val buckets: StateFlow<List<BucketSummary>>
+    val loading: StateFlow<Boolean>
+    /** Last refresh error, cleared on success. */
+    val error: StateFlow<UiError?>
+    suspend fun refresh()
+
+    val favorites: StateFlow<List<Favorite>>
+    suspend fun addFavorite(location: Location, label: String = location.displayName)
+    suspend fun removeFavorite(location: Location)
+}
+
+interface ObjectRepository {
+    /** Cached first page for instant display (memory, then disk); null when never loaded. */
+    suspend fun cachedPage(location: Location): FilePage?
+
+    /** One level under [location]; folders first. Updates the cache when token == null. */
+    suspend fun listPage(location: Location, token: String? = null, pageSize: Int = 200): FilePage
+
+    /** Prefix search within [location] (recursive). */
+    suspend fun search(location: Location, query: String, token: String? = null): FilePage
+
+    suspend fun details(bucket: BucketRef, key: String): FileDetails
+    suspend fun createFolder(parent: Location, name: String): Location
+
+    /** Counts everything that deleting these would remove (folders are expanded recursively). */
+    suspend fun estimateDelete(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>): DeleteEstimate
+
+    /** Small deletes run inline; returns the transfer task id when it was queued in the background. */
+    suspend fun delete(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>): String?
+
+    /** Copy + delete. Returns the new key. Large/folder moves run as a background task. */
+    suspend fun rename(bucket: BucketRef, key: String, newName: String): String
+    suspend fun move(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>, target: Location): String?
+    /** Keys ending in "/" are folder prefixes and are copied recursively (in the background). */
+    suspend fun copy(bucket: BucketRef, keys: List<String>, target: Location): String?
+
+    /** Presigned URL with image/resize for thumbnails; null when thumbnails are off or not an image. */
+    fun thumbnailUrl(file: FileItem.File, sizePx: Int): String?
+
+    /** Stable cache key for thumbnails ("bucket/key@etag"); presigned URLs change every call. */
+    fun thumbnailCacheKey(file: FileItem.File, sizePx: Int): String
+
+    /** Presigned URL for streaming/previewing the original (1 hour). */
+    fun previewUrl(bucket: BucketRef, key: String, process: String? = null): String
+
+    suspend fun shareLink(bucket: BucketRef, key: String, request: ShareRequest): ShareLink
+
+    /** Max share expiry for the current account (7 days, or STS remaining time). */
+    fun maxShareExpirySeconds(): Long
+
+    /** First [maxBytes] decoded as UTF-8 (text preview). */
+    suspend fun readText(bucket: BucketRef, key: String, maxBytes: Long = 512 * 1024): String
+}
+
+interface TransferRepository {
+    /** Newest first. */
+    val tasks: Flow<List<TransferTask>>
+
+    suspend fun enqueueUploads(items: List<UploadItem>, target: Location, options: UploadOptions): List<String>
+    suspend fun enqueueDownload(file: FileItem.File): String
+
+    /** True when downloading [bytes] now should ask the user first (size threshold or metered network). */
+    fun shouldConfirmDownload(bytes: Long): Boolean
+
+    suspend fun pause(id: String)
+    suspend fun resume(id: String)
+    suspend fun retry(id: String)
+    suspend fun cancel(id: String)
+    suspend fun pauseAll()
+    suspend fun resumeAll()
+    suspend fun clearFinished()
+}
+
+interface SettingsRepository {
+    val settings: StateFlow<AppSettings>
+    suspend fun update(transform: (AppSettings) -> AppSettings)
+}
+
+/** App lock driven by settings.biometricLock; the app shows BiometricPrompt while locked. */
+interface AppLock {
+    val locked: StateFlow<Boolean>
+    fun unlock()
+}

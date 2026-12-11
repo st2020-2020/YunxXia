@@ -1,0 +1,242 @@
+package app.yunxia.core.data.internal.error
+
+import app.yunxia.core.data.AppException
+import app.yunxia.core.data.ErrorKind
+import app.yunxia.core.data.UiError
+import app.yunxia.core.oss.OssErrorKind
+import app.yunxia.core.oss.OssException
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import kotlin.coroutines.cancellation.CancellationException
+
+/** What the failing call was doing; used to build the AccessDenied policy and nicer copy. */
+internal data class ErrorContext(
+    val bucket: String? = null,
+    /** Object key or folder prefix the call touched. */
+    val path: String? = null,
+    /** RAM action the call needs, used when OSS does not say which action was denied. */
+    val action: String? = null,
+)
+
+/** The single place that turns exceptions into user-facing [UiError]s (Simplified Chinese copy). */
+internal object ErrorMapper {
+
+    fun map(t: Throwable, ctx: ErrorContext = ErrorContext()): UiError = when (t) {
+        is AppException -> t.error
+        is OssException -> fromOss(t, ctx)
+        is SocketTimeoutException, is InterruptedIOException -> timeout(null)
+        is FileNotFoundException -> UiError(
+            kind = ErrorKind.NotFound,
+            title = "找不到本地文件",
+            message = "文件可能已被删除，或云匣已失去读取它的权限。请重新选择文件。",
+        )
+        is UnknownHostException, is ConnectException, is NoRouteToHostException, is SocketException,
+        is SSLException -> network(null)
+        is SecurityException -> UiError(
+            kind = ErrorKind.AccessDenied,
+            title = "没有访问本地文件的权限",
+            message = "系统拒绝了云匣读写这个文件。请重新选择文件，或在系统设置中允许存储权限后重试。",
+            retryable = true,
+        )
+        is IOException -> UiError(
+            kind = ErrorKind.Unknown,
+            title = "读写文件失败",
+            message = "${t.message ?: "本地读写出错"}。请检查手机剩余空间后重试。",
+            retryable = true,
+        )
+        is CancellationException -> cancelled()
+        else -> UiError(
+            kind = ErrorKind.Unknown,
+            title = "操作失败",
+            message = "出现了意外错误（${t.message ?: t::class.java.simpleName}）。请重试；如果反复出现，请检查账号设置。",
+            retryable = true,
+        )
+    }
+
+    fun fromOss(e: OssException, ctx: ErrorContext = ErrorContext()): UiError {
+        val base = when (e.kind) {
+            OssErrorKind.Network -> network(e)
+            OssErrorKind.Timeout -> timeout(e)
+            OssErrorKind.AccessDenied -> accessDenied(e, ctx)
+            OssErrorKind.InvalidAccessKey -> UiError(
+                kind = ErrorKind.InvalidCredentials,
+                title = "AccessKey 无效",
+                message = "OSS 不认识这个 AccessKey ID，可能填错了，或已在 RAM 控制台被禁用、删除。请核对后重新输入。",
+            )
+            OssErrorKind.SignatureMismatch -> UiError(
+                kind = ErrorKind.InvalidCredentials,
+                title = "AccessKey Secret 不正确",
+                message = "签名校验没有通过，通常是 AccessKey Secret 填错或多了空格。请重新粘贴 Secret。",
+            )
+            OssErrorKind.TokenExpired -> UiError(
+                kind = ErrorKind.CredentialsExpired,
+                title = "临时凭证已过期",
+                message = "STS 临时凭证已失效。请到「账号管理」里粘贴新的 AccessKey ID、Secret 和 Security Token。",
+            )
+            OssErrorKind.NoSuchBucket -> UiError(
+                kind = ErrorKind.NotFound,
+                title = "Bucket 不存在",
+                message = "${ctx.bucket?.let { "「$it」" } ?: "这个 Bucket "}可能已被删除，或名称、地域填写有误。请刷新列表或检查账号里填写的 Bucket。",
+            )
+            OssErrorKind.NoSuchKey -> UiError(
+                kind = ErrorKind.NotFound,
+                title = "文件不存在",
+                message = "文件可能已被删除或移动。请刷新文件夹后再试。",
+            )
+            OssErrorKind.ObjectAlreadyExists -> UiError(
+                kind = ErrorKind.AlreadyExists,
+                title = "同名文件已存在",
+                message = "目标位置已经有同名文件，为避免覆盖已停止。请换一个名称后重试。",
+            )
+            OssErrorKind.ClockSkew -> UiError(
+                kind = ErrorKind.ClockSkew,
+                title = "手机时间不准确",
+                message = "本机时间与 OSS 服务器相差太多，请求被拒绝。已自动校准时间，请重试。",
+                retryable = true,
+            )
+            OssErrorKind.ArchiveNotRestored -> UiError(
+                kind = ErrorKind.ArchiveNotRestored,
+                title = "文件需要先解冻",
+                message = "这是归档存储的文件，不能直接读取。请先在 OSS 控制台解冻，解冻完成后再下载或预览。",
+            )
+            OssErrorKind.Cancelled -> cancelled()
+            OssErrorKind.Server -> UiError(
+                kind = ErrorKind.Server,
+                title = "OSS 服务暂时不可用",
+                message = "服务器返回了错误${e.httpStatus?.let { "（HTTP $it）" } ?: ""}，通常是暂时的。请稍后重试。",
+                retryable = true,
+            )
+            OssErrorKind.Unknown -> UiError(
+                kind = ErrorKind.Unknown,
+                title = "操作失败",
+                message = "OSS 返回了无法识别的错误${e.message?.let { "：$it" } ?: ""}。请重试；如果反复出现，请检查账号和 Bucket 设置。",
+                retryable = true,
+            )
+        }
+        return base.copy(
+            code = e.code ?: base.code,
+            requestId = e.requestId,
+            retryable = base.retryable || e.retryable,
+        )
+    }
+
+    /** OSS error code (e.g. from DeleteMultipleObjects) → kind. */
+    fun kindFromCode(code: String?): OssErrorKind = when (code) {
+        "AccessDenied" -> OssErrorKind.AccessDenied
+        "InvalidAccessKeyId" -> OssErrorKind.InvalidAccessKey
+        "SignatureDoesNotMatch" -> OssErrorKind.SignatureMismatch
+        "SecurityTokenExpired", "InvalidSecurityToken" -> OssErrorKind.TokenExpired
+        "NoSuchBucket" -> OssErrorKind.NoSuchBucket
+        "NoSuchKey" -> OssErrorKind.NoSuchKey
+        "FileAlreadyExists" -> OssErrorKind.ObjectAlreadyExists
+        "RequestTimeTooSkewed" -> OssErrorKind.ClockSkew
+        "InvalidObjectState" -> OssErrorKind.ArchiveNotRestored
+        else -> OssErrorKind.Unknown
+    }
+
+    private fun network(e: OssException?) = UiError(
+        kind = ErrorKind.Network,
+        title = "网络连接失败",
+        message = "无法连接到 OSS。请检查网络是否可用，然后重试。",
+        retryable = true,
+    )
+
+    private fun timeout(e: OssException?) = UiError(
+        kind = ErrorKind.Network,
+        title = "请求超时",
+        message = "OSS 长时间没有响应，可能是网络较慢或不稳定。请稍后重试。",
+        retryable = true,
+    )
+
+    private fun cancelled() = UiError(
+        kind = ErrorKind.Cancelled,
+        title = "已取消",
+        message = "操作已取消。",
+        retryable = true,
+    )
+
+    private fun accessDenied(e: OssException, ctx: ErrorContext): UiError {
+        val action = e.deniedAction?.takeIf { it.isNotBlank() } ?: ctx.action ?: "oss:GetObject"
+        val title = when {
+            action.contains("ListBuckets") -> "没有列出 Bucket 的权限"
+            action.contains("Delete") -> "没有删除这些文件的权限"
+            WRITE_HINTS.any { action.contains(it) } -> "没有写入这个目录的权限"
+            action.contains("ListObjects") -> "没有查看这个目录的权限"
+            action.contains("Bucket") -> "没有读取 Bucket 信息的权限"
+            else -> "没有读取这个文件的权限"
+        }
+        val listBucketsHint = if (action.contains("ListBuckets")) {
+            " 如果不想授予这个权限，也可以在添加账号时的「高级选项」里只填写要访问的 Bucket。"
+        } else ""
+        return UiError(
+            kind = ErrorKind.AccessDenied,
+            title = title,
+            message = "当前 AccessKey 所属的 RAM 账号缺少 $action 权限。请在 RAM 控制台为它添加下面的权限策略，然后重试。$listBucketsHint",
+            retryable = false,
+            suggestedPolicy = suggestedPolicy(action, ctx.bucket, ctx.path),
+        )
+    }
+
+    private val WRITE_HINTS = listOf("Put", "Post", "Copy", "Multipart", "Append", "Upload", "Restore")
+
+    /** Bucket-level actions need the bucket resource itself; object actions get bucket/prefix*. */
+    private val BUCKET_LEVEL = setOf(
+        "oss:ListObjects", "oss:ListObjectVersions", "oss:GetBucketAcl", "oss:GetBucketStat", "oss:GetBucketInfo",
+        "oss:GetBucketLocation", "oss:ListMultipartUploads",
+    )
+
+    fun suggestedPolicy(action: String, bucket: String?, path: String?): String {
+        val resource = when {
+            action == "oss:ListBuckets" || bucket.isNullOrBlank() -> "acs:oss:*:*:*"
+            action in BUCKET_LEVEL -> "acs:oss:*:*:$bucket"
+            else -> "acs:oss:*:*:$bucket/${folderOf(path)}*"
+        }
+        return """
+            |{
+            |  "Version": "1",
+            |  "Statement": [
+            |    {
+            |      "Effect": "Allow",
+            |      "Action": [
+            |        "${jsonEscape(action)}"
+            |      ],
+            |      "Resource": [
+            |        "${jsonEscape(resource)}"
+            |      ]
+            |    }
+            |  ]
+            |}
+        """.trimMargin()
+    }
+
+    /** "a/b/c.txt" → "a/b/", "a/b/" → "a/b/", null/"" → "". */
+    private fun folderOf(path: String?): String = when {
+        path.isNullOrEmpty() -> ""
+        path.endsWith("/") -> path
+        path.contains('/') -> path.substringBeforeLast('/') + "/"
+        else -> ""
+    }
+
+    private fun jsonEscape(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+/** Runs [block], turning any failure (except coroutine cancellation) into [AppException]. */
+internal suspend inline fun <T> mapErrors(ctx: ErrorContext, block: () -> T): T = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: AppException) {
+    throw e
+} catch (t: Throwable) {
+    throw AppException(ErrorMapper.map(t, ctx), t)
+}
+
+internal fun appError(kind: ErrorKind, title: String, message: String, retryable: Boolean = false) =
+    AppException(UiError(kind = kind, title = title, message = message, retryable = retryable))
