@@ -1,0 +1,45 @@
+name: 问题反馈
+description: 报告闪退、功能异常或界面问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！**请勿在这里粘贴 AccessKey、Token、签名链接或任何敏感信息。**
+        安全漏洞请改用 [私密漏洞报告](https://github.com/st2020-2020/YunxXia/security/advisories/new)。
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望的结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开…
+        2. 点击…
+        3. 出现…
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 云匣版本
+      placeholder: 0.1.0-beta（设置 → 关于）
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号与 Android 版本
+      placeholder: 例如 Xiaomi 14 / Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图或错误码
+      description: 错误页面下方的小字错误码、Request ID 有助于定位问题。
