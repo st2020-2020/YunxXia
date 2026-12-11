@@ -1,0 +1,31 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Machine-specific configuration (SDK path, signing secrets)
+local.properties
+keystore.properties
+
+# Signing material — never commit
+*.keystore
+*.jks
+*.p12
+*.pem
+
+# Build outputs kept locally for side-loading
+dist/
+*.apk
+*.aab
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
