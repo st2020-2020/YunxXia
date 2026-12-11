@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 云匣: an open box (匣) with a cloud rising from it. Everything sits inside the 66dp safe zone (21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M32,52 V68 A5,5 0 0 0 37,73 H71 A5,5 0 0 0 76,68 V52" />
+    <path
+        android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M41,52 C34,52 34,41 42,41 C43,32 55,30 58,37 C65,35 71,45 67,52" />
+    <path
+        android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M47,62 H61" />
+</vector>
