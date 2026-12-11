@@ -1,0 +1,86 @@
+# 开发指南
+
+## 环境要求
+
+| 工具 | 版本 |
+|---|---|
+| JDK | 21 |
+| Android SDK | Platform `android-37.1`（compileSdk 37.1）、Build-Tools 37 |
+| Gradle | 9.9.4（通过仓库自带的 Wrapper，无需单独安装） |
+| Android Studio | 支持 AGP 9.5 的版本 |
+
+在仓库根目录创建 `local.properties`（已被 git 忽略），写入你本机的 SDK 路径：
+
+```properties
+sdk.dir=/path/to/Android/Sdk
+```
+
+SDK 已接受许可时，AGP 会自动下载缺少的 Platform 和 Build-Tools。
+
+## 常用命令
+
+```bash
+./gradlew :app:assembleDebug        # 调试包
+./gradlew :app:assembleBeta         # 测试包：非 debuggable、无混淆、用本机调试证书签名，适合侧载试用
+./gradlew testDebugUnitTest         # 全部单元测试
+./gradlew :core:oss:testDebugUnitTest   # 单个模块的测试
+./gradlew :app:installDebug         # 安装到已连接的设备
+```
+
+开发时尽量只编译你改动的模块，例如 `./gradlew :feature:browser:compileDebugKotlin`。
+
+## 依赖镜像
+
+默认从 Google Maven、Maven Central 和 Gradle Plugin Portal 解析依赖。
+如果你所在的网络访问 Maven Central 较慢或无法访问，可以改走阿里云公共镜像，二选一：
+
+```bash
+./gradlew assembleDebug -Pyunxia.mirror=aliyun
+# 或者写进 ~/.gradle/gradle.properties，长期生效：
+# yunxia.mirror=aliyun
+```
+
+镜像偶尔会出现 TLS 握手失败，重试即可；也可以加 `--max-workers=2` 降低并发。
+
+## 技术栈
+
+Kotlin 2.5（使用 AGP 9.5 内置的 Kotlin 支持，**不要**再应用 `org.jetbrains.kotlin.android` 插件）、
+Jetpack Compose（BOM 2026.12.00，Material 3）、Coroutines/Flow、Room 2.8（KSP）、DataStore、
+WorkManager 2.12、Coil 3、Media3 1.11、OkHttp 5、阿里云 `oss-android-sdk` 2.9.21、zxing。
+minSdk 26，targetSdk 36。
+
+所有依赖版本都集中在 [`gradle/libs.versions.toml`](../gradle/libs.versions.toml)，新增库只在这里声明。
+
+## 代码约定
+
+- **语言**：代码、注释、标识符用英文；界面文案用简体中文（见下文“文案”）。
+- **格式**：遵循 Kotlin 官方代码风格（`kotlin.code.style=official`），由 [`.editorconfig`](../.editorconfig) 约束缩进和行宽。
+- **模块边界**：feature 之间不互相依赖。feature 只通过 `:core:data` 的公开接口访问数据，
+  实现细节放在 `internal` 包里。
+- **公共契约**：以下文件是模块之间的契约，修改要谨慎，并在 PR 中说明原因：
+  `core/oss/.../OssGateway.kt`、`OssModels.kt`、`OssException.kt`，
+  `core/data/.../Models.kt`、`Repositories.kt`、`DataGraph.kt`，以及各 feature 的 `*Entry.kt`。
+- **依赖获取**：界面通过 `LocalDataGraph.current` 取依赖，用 `viewModel { … }` 创建 ViewModel。
+  ViewModel 暴露 `StateFlow<UiState>`，界面写成接收状态和回调的无状态 Composable，并附带使用假数据的 `@Preview`。
+- **错误**：仓库层抛出 `AppException(UiError)`，界面显示 `title` 和 `message`，错误码用小字显示；
+  可重试时提供“重试”，有建议策略时提供“复制权限策略”。
+- **网络**：除 `:core:oss` 外不发起网络请求（Coil 加载预签名链接除外）。
+- **隐私**：不加统计、埋点或崩溃上报；任何日志都不得包含密钥、Token 或签名。
+- **无障碍**：纯图标按钮必须有 `contentDescription`；触控区域不小于 48dp；进度同时用文字表达。
+
+## 文案
+
+- 说“文件夹”，不说“前缀”；说“链接”，不说“签名 URL”。
+- 错误要写清原因和下一步，错误码放在小字里。
+- 用具体数字，不写“大量”。
+- 大小按 1024 进制：`1.8 MB`、`248 MB`、`1.2 GB`（小于 100 时保留一位小数）。
+- 日期：今天显示“今天 21:14”，今年显示“12-08 21:14”，更早显示“2025-12-31”。
+
+完整的视觉和交互规范见 [DESIGN_SPEC.md](DESIGN_SPEC.md)，组件 API 见 [DESIGNSYSTEM.md](DESIGNSYSTEM.md)。
+
+## 发布构建
+
+- `release` 构建开启了 R8 混淆和资源压缩，但 OSS SDK、Room、OkHttp 等库的 keep 规则尚未在真机上验证。
+  在补齐规则并完成真机测试之前，对外分发请使用 `beta` 构建。
+- 正式签名请使用你自己的证书，并通过不入库的 `keystore.properties` 或 CI Secret 注入。
+  `*.jks`、`*.keystore` 已被 git 忽略。
