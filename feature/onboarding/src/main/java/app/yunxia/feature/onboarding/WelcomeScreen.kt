@@ -41,21 +41,39 @@ import app.yunxia.core.designsystem.theme.YunxiaTheme
 internal const val CreateRamUserUrl = "https://help.aliyun.com/zh/ram/user-guide/create-a-ram-user"
 
 @Composable
-internal fun WelcomeContent(onAddAccount: (CredentialType) -> Unit) {
+internal fun WelcomeContent(onAddAccount: (CredentialType) -> Unit, onUpdate: () -> Unit, updateHint: String?) {
     val uriHandler = LocalUriHandler.current
     WelcomeLayout(
         onAddAccessKey = { onAddAccount(CredentialType.AccessKey) },
         onAddSts = { onAddAccount(CredentialType.Sts) },
         onHelp = { uriHandler.openUri(CreateRamUserUrl) },
+        onUpdate = onUpdate,
+        updateHint = updateHint,
     )
 }
 
 @Composable
-internal fun WelcomeLayout(onAddAccessKey: () -> Unit, onAddSts: () -> Unit, onHelp: () -> Unit) {
-    BoxWithConstraints(
+internal fun WelcomeLayout(
+    onAddAccessKey: () -> Unit,
+    onAddSts: () -> Unit,
+    onHelp: () -> Unit,
+    onUpdate: () -> Unit = {},
+    updateHint: String? = null,
+) {
+    Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding(),
-        contentAlignment = Alignment.Center,
     ) {
+        TextButton(onClick = onUpdate, modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)) {
+            Text(updateHint ?: "应用更新", color = if (updateHint == null) YunxiaTheme.colors.mutedText
+                else MaterialTheme.colorScheme.primary)
+        }
+        WelcomeBody(onAddAccessKey, onAddSts, onHelp)
+    }
+}
+
+@Composable
+private fun WelcomeBody(onAddAccessKey: () -> Unit, onAddSts: () -> Unit, onHelp: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val compact = maxHeight < 580.dp || (maxHeight < 730.dp && LocalDensity.current.fontScale > 1.2f)
         if (maxWidth >= 560.dp && maxHeight < 480.dp) {
             // Keep the whole layout scrollable in short windows, including with maximum font scaling.

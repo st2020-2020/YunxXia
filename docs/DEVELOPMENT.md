@@ -65,7 +65,7 @@ minSdk 26，targetSdk 36。
   ViewModel 暴露 `StateFlow<UiState>`，界面写成接收状态和回调的无状态 Composable，并附带使用假数据的 `@Preview`。
 - **错误**：仓库层抛出 `AppException(UiError)`，界面显示 `title` 和 `message`，错误码用小字显示；
   可重试时提供“重试”，有建议策略时提供“复制权限策略”。
-- **网络**：除 `:core:oss` 外不发起网络请求（Coil 加载预签名链接除外）。
+- **网络**　文件操作走 `:core:oss`，Coil 可加载预签名链接。应用更新由 `:app` 中的独立客户端访问 GitHub，不共享 OSS 请求头或账号数据。
 - **隐私**：不加统计、埋点或崩溃上报；任何日志都不得包含密钥、Token 或签名。
 - **无障碍**：纯图标按钮必须有 `contentDescription`；触控区域不小于 48dp；进度同时用文字表达。
 
@@ -84,6 +84,8 @@ minSdk 26，targetSdk 36。
 - 将 `versionCode` 递增并更新 `versionName`。推送 `v<版本>-beta` 标签后，CI 构建并测试 Debug 和 Beta，发布 Beta APK 到 GitHub Releases。
 - CI 从 Secrets 读取 keystore 和签名参数，标签构建缺少签名会直接失败。仅本地或普通分支构建在未配置时回退到调试证书。该调试包无法覆盖正式签名的测试包。
 - 发布后用 `apksigner verify --print-certs` 对比前后版本签名，在测试设备上先装旧版，再执行 `adb install -r` 核对升级、账号和传输记录。
+- 更新客户端按 `vX.Y.Z-beta` 或 `vX.Y.Z` 识别发布。保留 `yunxia-<版本>.apk` 和同名的 `.apk.sha256` 附件。测试应用内升级时，先安装版本更低、包名和证书相同的构建。
+- 此更新流程用于 GitHub 分发。如果引入 Google Play 构建，应使用单独的分发配置，移除自更新入口及安装权限。
 
 - `release` 构建开启了 R8 混淆和资源压缩，但 OSS SDK、Room、OkHttp 等库的 keep 规则尚未在真机上验证。
   在补齐规则并完成真机测试之前，对外分发请使用 `beta` 构建。

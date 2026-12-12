@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -54,9 +59,17 @@ import app.yunxia.feature.transfer.TransfersScreen
 import app.yunxia.feature.upload.UploadDestination
 import app.yunxia.feature.upload.UploadSheet
 import app.yunxia.feature.upload.defaultUploadDestination
+import app.yunxia.update.AppUpdates
+import app.yunxia.update.UpdateScreen
 
 @Composable
-internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOwner) {
+internal fun YunxiaRoot(
+    upload: UploadCoordinator,
+    uploadOwner: ViewModelStoreOwner,
+    updates: AppUpdates,
+    openUpdate: Boolean,
+    updateOpened: () -> Unit,
+) {
     val graph = LocalDataGraph.current
     val chrome = LocalAppChrome.current
     val current by graph.accounts.current.collectAsStateWithLifecycle()
@@ -117,9 +130,38 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
     val rail = window.width > window.height && window.height < 540.dp
     val count = if (failedTransfers > 0) failedTransfers else activeTransfers
     val showChrome = accountId != null && backStack != null
+    val updateHint by updates.hint.collectAsStateWithLifecycle(initialValue = null)
+    val announcement by updates.announcement.collectAsStateWithLifecycle(initialValue = null)
+    val notices = remember { SnackbarHostState() }
+    fun viewUpdate() {
+        nav.navigate(UpdateRoute) { launchSingleTop = true }
+    }
+    LifecycleResumeEffect(updates) {
+        updates.onOpen()
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(nav, openUpdate) {
+        if (openUpdate) {
+            viewUpdate()
+            updateOpened()
+        }
+    }
+    // The welcome screen has its own update link. Keep both sign-in actions unobstructed.
+    val showNotice = selected != null && !openUpdate && upload.target == null && upload.picker == null
+    LaunchedEffect(announcement, showNotice, nav) {
+        val version = announcement ?: return@LaunchedEffect
+        if (showNotice) {
+            val result = notices.showSnackbar(
+                "云匣 $version 可更新", actionLabel = "查看", duration = SnackbarDuration.Short,
+            )
+            updates.seen()
+            if (result == SnackbarResult.ActionPerformed) viewUpdate()
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(notices) },
         bottomBar = {
             if (showChrome && !rail) NavigationChrome(selected, count, rail = false, onSelect = select)
         },
@@ -144,6 +186,8 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                 onManageAccounts = { nav.navigate(AccountsRoute) },
                                 shortcuts = SettingsShortcuts(
                                     space = preferred?.bucket?.name,
+                                    updateHint = updateHint,
+                                    onAppUpdate = ::viewUpdate,
                                     onSpace = { chooseSpace() },
                                     onSearch = { preferred?.let { nav.navigate(it.toRoute().copy(search = true)) } ?: chooseSpace() },
                                     onManageHistory = { nav.navigate(HistoryRoute) },
@@ -162,9 +206,14 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                     val gestures = selected != null && browser?.pickingShare != true
                     PageNavigation(nav, startDestination, Modifier.weight(1f).clipToBounds()) {
                         composable<WelcomeRoute> {
-                            WelcomeScreen(onAddAccount = { type ->
-                                nav.navigate(AddAccountRoute(sts = type == CredentialType.Sts))
-                            })
+                            WelcomeScreen(
+                                onAddAccount = { type -> nav.navigate(AddAccountRoute(sts = type == CredentialType.Sts)) },
+                                onUpdate = ::viewUpdate,
+                                updateHint = updateHint,
+                            )
+                        }
+                        composable<UpdateRoute> {
+                            UpdateScreen(updates, onBack = { nav.popBackStack() })
                         }
                         composable<AddAccountRoute> { entry ->
                             val route = entry.toRoute<AddAccountRoute>()

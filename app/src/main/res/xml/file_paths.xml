@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="preview_open" path="preview-open/" />
     <cache-path name="preview_pdf" path="preview-pdf/" />
+    <cache-path name="verified_update" path="app-updates/ready/" />
 </paths>

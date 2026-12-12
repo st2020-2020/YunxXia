@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -41,17 +42,21 @@ import app.yunxia.core.designsystem.theme.YunxiaTheme
 import app.yunxia.navigation.UploadCoordinator
 import app.yunxia.navigation.YunxiaRoot
 import app.yunxia.ui.LockScreen
+import app.yunxia.update.SHOW_UPDATE
 
 /** FragmentActivity because BiometricPrompt needs one. */
 class MainActivity : FragmentActivity() {
 
     private val upload: UploadCoordinator by viewModels()
+    private var openUpdate by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) receiveShare(intent)
+        openUpdate = savedInstanceState?.getBoolean(SHOW_UPDATE) ?: (intent?.action == SHOW_UPDATE)
+        val updates = (application as YunxiaApp).updates
 
         val graph = dataGraph
         setContent {
@@ -82,7 +87,7 @@ class MainActivity : FragmentActivity() {
                                 LockScreen(onUnlock = ::showBiometricPrompt)
                             } else {
                                 content.SaveableStateProvider("unlocked") {
-                                    YunxiaRoot(upload, uploadOwner)
+                                    YunxiaRoot(upload, uploadOwner, updates, openUpdate) { openUpdate = false }
                                 }
                             }
                         }
@@ -92,8 +97,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(SHOW_UPDATE, openUpdate)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        openUpdate = intent.action == SHOW_UPDATE
         receiveShare(intent)
     }
 

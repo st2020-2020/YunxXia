@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object WelcomeRoute
 @Serializable data class AddAccountRoute(val sts: Boolean = false, val editId: String? = null)
 @Serializable data object BucketsRoute
+@Serializable data object UpdateRoute
 @Serializable data object HistoryRoute
 @Serializable data class BrowserRoute(
     val bucket: String,

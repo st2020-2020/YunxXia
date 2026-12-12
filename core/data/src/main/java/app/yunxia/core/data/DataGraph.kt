@@ -2,6 +2,9 @@ package app.yunxia.core.data
 
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.work.WorkManager
+import app.yunxia.core.data.internal.transfer.TransferWorker
+import kotlinx.coroutines.flow.first
 
 /** Hand-written dependency container (no DI framework). One instance per process. */
 interface DataGraph {
@@ -25,6 +28,10 @@ val Context.dataGraph: DataGraph
 val LocalDataGraph = staticCompositionLocalOf<DataGraph> {
     error("LocalDataGraph not provided")
 }
+
+/** Check all accounts without opening credentials or starting an OSS connection in an update worker. */
+suspend fun Context.hasPendingTransfers(): Boolean =
+    WorkManager.getInstance(this).getWorkInfosByTagFlow(TransferWorker.TAG).first().any { !it.state.isFinished }
 
 object DataGraphs {
     fun create(context: Context): DataGraph = app.yunxia.core.data.internal.DefaultDataGraph.create(context)

@@ -19,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,11 @@ internal fun SettingsContent(
     var dialog by remember { mutableStateOf<Dialog?>(null) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        GalleryHeader("设置", Modifier.statusBarsPadding())
+        GalleryHeader("设置", Modifier.statusBarsPadding()) {
+            shortcuts.updateHint?.let { hint ->
+                TextButton(onClick = shortcuts.onAppUpdate) { Text(hint) }
+            }
+        }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             SectionHeader("账号与空间")
             AccountCard(state, onManageAccounts)
@@ -175,7 +180,7 @@ internal fun SettingsContent(
             )
 
             SectionHeader("关于")
-            KeyValueRow("版本", versionName)
+            SettingsRow(YunxiaIcons.Refresh, "应用更新", shortcuts.onAppUpdate, value = versionName)
             SettingsRow(YunxiaIcons.Doc, "开源许可", { dialog = Dialog.Licenses })
         }
     }

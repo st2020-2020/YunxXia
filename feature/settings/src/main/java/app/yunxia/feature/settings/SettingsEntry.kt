@@ -16,6 +16,8 @@ data class SettingsShortcuts(
     val onUpload: () -> Unit = {},
     val onTransfers: () -> Unit = {},
     val onShare: () -> Unit = {},
+    val updateHint: String? = null,
+    val onAppUpdate: () -> Unit = {},
 )
 
 /** Settings tab. */

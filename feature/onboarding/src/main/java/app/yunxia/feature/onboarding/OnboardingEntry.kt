@@ -7,8 +7,10 @@ import app.yunxia.core.data.CredentialType
 @Composable
 fun WelcomeScreen(
     onAddAccount: (CredentialType) -> Unit,
+    onUpdate: () -> Unit,
+    updateHint: String?,
 ) {
-    WelcomeContent(onAddAccount)
+    WelcomeContent(onAddAccount, onUpdate, updateHint)
 }
 
 /**

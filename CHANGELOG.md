@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+## [0.4.5-beta] - 2026-12-12
+
+- 支持在「设置 → 关于 → 应用更新」或欢迎页检查 GitHub 新版本，查看更新内容、下载进度，并可取消下载。
+- 默认每天自动检查。可选择仅在非计费网络自动下载，Android 12 及以上还可单独开启后台自动安装。系统需要确认时会保留安装入口。
+- 安装前校验 SHA-256、包名、版本及签名。文件传输中暂缓安装。
+- 从 0.4.4-beta 或更早版本升级，需先手动覆盖安装一次。无需卸载旧版。
+
 ## [0.4.4-beta] - 2026-12-12
 
 - 横向滑动主界面时，相邻页面跟随手指移入。松手后从当前位置继续滑动，短滑或取消会平滑回到原页。
@@ -97,7 +104,8 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.4-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunXia/compare/v0.4.5-beta...HEAD
+[0.4.5-beta]: https://github.com/st2020-2020/YunXia/compare/v0.4.4-beta...v0.4.5-beta
 [0.4.4-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.3-beta...v0.4.4-beta
 [0.4.3-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.2-beta...v0.4.3-beta
 [0.4.2-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.1-beta...v0.4.2-beta

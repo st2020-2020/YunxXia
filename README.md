@@ -6,7 +6,7 @@
 
 像用手机文件夹一样，浏览、上传、预览和分享你的阿里云 OSS 文件。
 
-[![CI](https://github.com/st2020-2020/YunxXia/actions/workflows/ci.yml/badge.svg)](https://github.com/st2020-2020/YunxXia/actions/workflows/ci.yml)
+[![CI](https://github.com/st2020-2020/YunXia/actions/workflows/ci.yml/badge.svg)](https://github.com/st2020-2020/YunXia/actions/workflows/ci.yml)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4)
@@ -15,14 +15,14 @@
 </div>
 
 > [!NOTE]
-> **[0.4.4-beta](https://github.com/st2020-2020/YunxXia/releases/tag/v0.4.4-beta)** 主界面横滑时相邻页跟随手指移动，松手后平滑落位。点按底栏、横屏侧栏、进入文件夹和返回也有对应的过渡。
-> 欢迎试用并[提交问题](https://github.com/st2020-2020/YunxXia/issues)。
+> **[0.4.5-beta](https://github.com/st2020-2020/YunXia/releases/tag/v0.4.5-beta)** 支持应用内更新。可手动检查，也可设置后台检查、非计费网络下载和空闲时自动安装。
+> 欢迎试用并[提交问题](https://github.com/st2020-2020/YunXia/issues)。
 
 ## 为什么做云匣
 
 阿里云官方没有面向个人的移动端文件管理 App，现有的第三方工具大多收费或界面陈旧。
 云匣是一个开源、免费、没有自建服务器的原生 Android 客户端：你的密钥只保存在你自己的手机里，
-所有请求都直接发给阿里云 OSS。
+文件操作直接连接阿里云 OSS。应用更新单独访问 GitHub Releases，不携带 OSS 凭证。
 
 ## 功能
 
@@ -59,11 +59,22 @@
 
 ## 下载安装
 
-需要 Android 8.0 或更高版本。请下载 [yunxia-0.4.4-beta.apk](https://github.com/st2020-2020/YunxXia/releases/download/v0.4.4-beta/yunxia-0.4.4-beta.apk)，在手机上打开安装。其他版本见 [Releases](https://github.com/st2020-2020/YunxXia/releases)。
+需要 Android 8.0 或更高版本。请下载 [yunxia-0.4.5-beta.apk](https://github.com/st2020-2020/YunXia/releases/download/v0.4.5-beta/yunxia-0.4.5-beta.apk)，在手机上打开安装。其他版本见 [Releases](https://github.com/st2020-2020/YunXia/releases)。
 
-- 已安装本仓库发布的 0.2.0-beta、0.3.0-beta、0.4.0-beta、0.4.1-beta、0.4.2-beta 或 0.4.3-beta 时，直接安装新 APK 即可。CI 使用相同的签名证书和更高的版本号。账号、收藏、传输记录和偏好设置保留。
+- 已安装本仓库发布的 0.2.0-beta、0.3.0-beta、0.4.0-beta、0.4.1-beta、0.4.2-beta、0.4.3-beta 或 0.4.4-beta 时，直接安装新 APK 即可。CI 使用相同的签名证书和更高的版本号。账号、收藏、传输记录和偏好设置保留。
 - 从 0.4.0-beta 之前的版本升级时，会清除缺少账号标识的上次上传目录。首次上传请核对目录，后续按账号记忆。
 - 更早的测试包或自行构建的 APK 可能使用其他签名。遇到签名冲突时先确认账号凭证可重新取得，并处理完传输任务。卸载会清除本机账号和记录。
+
+## 应用内更新
+
+从 0.4.4-beta 及更早的版本升级时，需先手动覆盖安装一次。之后在「设置 → 关于 → 应用更新」操作。尚未登录时，可点欢迎页右上角的「应用更新」。
+
+- **手动更新**　点「检查更新」，查看更新内容和文件大小，点「立即下载」。校验通过后点「安装更新」。首次安装可能需要在 Android 设置里允许来自云匣的应用。
+- **自动检查**　默认每天检查一次。发现新版时在应用内提示，允许通知时也可收到后台提醒。关闭此开关后，仍可以手动检查。
+- **自动下载**　默认关闭。开启后仅在非计费网络、电量和存储空间充足时后台下载。取消下载会暂停该版本的自动下载。
+- **自动安装**　Android 12 及以上可在开启自动下载后单独授权。云匣退到后台且没有待处理的文件传输时才尝试安装。系统要求确认时，请返回更新页完成安装。Android 8 至 11 需手动确认安装。
+
+安装包仅来自本项目的 GitHub Releases。Beta 版也检查预发布版本。下载后核对 SHA-256、包名、签名证书和版本号。若 GitHub 不可用，可稍后重试或打开[发布页](https://github.com/st2020-2020/YunXia/releases)。后台检查及安装时间由 Android 调度。
 
 ## 查找文件
 
@@ -109,8 +120,8 @@
 需要 JDK 21 和 Android SDK（compileSdk 37.1）：
 
 ```bash
-git clone https://github.com/st2020-2020/YunxXia.git
-cd YunxXia
+git clone https://github.com/st2020-2020/YunXia.git
+cd YunXia
 ./gradlew :app:assembleDebug        # 调试包
 ./gradlew testDebugUnitTest         # 运行单元测试
 ```

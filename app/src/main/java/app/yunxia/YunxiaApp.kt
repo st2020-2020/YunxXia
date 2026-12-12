@@ -4,6 +4,7 @@ import android.app.Application
 import app.yunxia.core.data.DataGraph
 import app.yunxia.core.data.DataGraphProvider
 import app.yunxia.core.data.DataGraphs
+import app.yunxia.update.AppUpdates
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -14,6 +15,8 @@ import coil3.request.crossfade
 import okio.Path.Companion.toOkioPath
 
 class YunxiaApp : Application(), DataGraphProvider, SingletonImageLoader.Factory {
+
+    internal val updates by lazy { AppUpdates(this) }
 
     override val dataGraph: DataGraph by lazy { DataGraphs.create(this) }
 
