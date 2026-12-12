@@ -1,25 +1,27 @@
 package app.yunxia.feature.browser
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,13 +34,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,10 +54,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -64,9 +66,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yunxia.core.data.ErrorKind
@@ -80,6 +84,8 @@ import app.yunxia.core.designsystem.component.Breadcrumbs
 import app.yunxia.core.designsystem.component.ChoiceChipRow
 import app.yunxia.core.designsystem.component.EmptyState
 import app.yunxia.core.designsystem.component.ErrorPanel
+import app.yunxia.core.designsystem.component.GalleryHeader
+import app.yunxia.core.designsystem.component.GalleryTab
 import app.yunxia.core.designsystem.component.InfoBanner
 import app.yunxia.core.designsystem.component.SkeletonRow
 import app.yunxia.core.designsystem.component.YxAction
@@ -129,6 +135,8 @@ class BrowserActions(
     val onTargetPicked: (Location) -> Unit = {},
     val onDismissDialog: () -> Unit = {},
     val onToggleFavorite: (Location) -> Unit = {},
+    val onToggleFileFavorite: (String) -> Unit = {},
+    val onOpenFavoriteFile: (String) -> Unit = {},
     val onPauseResume: (TransferTask) -> Unit = {},
     val onOpenRamConsole: () -> Unit = {},
 )
@@ -142,6 +150,7 @@ internal fun BrowserContent(
     actions: BrowserActions,
     thumbnails: ThumbnailSource?,
     snackbarHostState: SnackbarHostState,
+    home: StorageHome? = null,
     modifier: Modifier = Modifier,
 ) {
     val chrome = LocalAppChrome.current
@@ -158,12 +167,11 @@ internal fun BrowserContent(
     var pathEditOpen by remember { mutableStateOf(false) }
     val now = remember { System.currentTimeMillis() }
 
-    val fabExpanded by remember(state.viewMode) {
-        derivedStateOf {
-            if (state.viewMode == ViewMode.List) listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 48
-            else gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset < 48
-        }
-    }
+    var shortcuts by rememberSaveable { mutableStateOf(false) }
+    val compact = LocalConfiguration.current.screenHeightDp < 510
+    val showHome = home != null && !state.searchActive && !state.selectionMode
+    val showingFavorites = showHome && shortcuts
+    BackHandler(enabled = showingFavorites) { shortcuts = false }
 
     LaunchedEffect(dragState, state.viewMode) {
         snapshotFlow { dragState.edgeSpeed }.collectLatest { speed ->
@@ -182,6 +190,18 @@ internal fun BrowserContent(
             when {
                 state.selectionMode -> SelectionTopBar(state, actions)
                 state.searchActive -> SearchTopBar(state, actions)
+                home != null && compact -> Row(
+                    Modifier.fillMaxWidth().windowInsetsPaddingTop().heightIn(min = 52.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) { SpaceHero(home, 0.dp) }
+                    IconButton(onClick = { actions.onSearchActive(true) }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
+                    AddMenu(actions)
+                }
+                home != null -> GalleryHeader("云匣", Modifier.windowInsetsPaddingTop()) {
+                    IconButton(onClick = { actions.onSearchActive(true) }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
+                    AddMenu(actions)
+                }
                 else -> NormalTopBar(state, actions)
             }
         },
@@ -189,46 +209,66 @@ internal fun BrowserContent(
             if (state.selectionMode) SelectionActionBar(state, actions)
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            AnimatedVisibility(visible = !state.selectionMode && !state.searchActive) {
-                ExtendedFloatingActionButton(
-                    onClick = actions.onUpload,
-                    expanded = fabExpanded,
-                    icon = { Icon(YunxiaIcons.Upload, if (fabExpanded) null else "上传") },
-                    text = { Text("上传") },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-        },
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (!state.searchActive) {
-                val crumbs = state.location.crumbs
-                Breadcrumbs(
-                    items = crumbs.mapIndexed { i, l -> if (i == 0) l.bucket.name else l.displayName },
-                    onClick = { i -> if (i < crumbs.lastIndex) actions.onNavigate(crumbs[i]) },
-                    onLongClick = { pathEditOpen = true },
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
+            val density = LocalDensity.current
+            val maxArt = if (compact || maxHeight < 348.dp) 0.dp
+                else ((maxHeight - 330.dp) * .7f).coerceIn(84.dp, 193.dp)
+            val limit = with(density) { maxArt.toPx() }
+            // Keep the space selector reachable while giving long directories room to scroll.
+            var collapsed by remember(limit) { mutableFloatStateOf(0f) }
+            val collapse = remember(limit) {
+                object : NestedScrollConnection {
+                    private fun move(dy: Float): Offset {
+                        val before = collapsed
+                        collapsed = (before - dy).coerceIn(0f, limit)
+                        return Offset(0f, before - collapsed)
+                    }
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+                        if (available.y < 0) move(available.y) else Offset.Zero
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+                        if (available.y > 0) move(available.y) else Offset.Zero
+                }
             }
-            FilterBar(state, actions)
-            if (showPartialSortHint(state.sort, state.hasMore) && !state.initialLoading) {
-                InfoBanner(
-                    icon = YunxiaIcons.Info,
-                    text = partialSortHint(state.sort, state.loadedCount),
-                    tone = app.yunxia.core.designsystem.component.BadgeTone.Neutral,
-                    action = YxAction(if (state.loadingAll) "加载中…" else "加载全部") { if (!state.loadingAll) actions.onLoadAll() },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            PullToRefreshBox(
-                isRefreshing = state.refreshing,
-                onRefresh = actions.onRefresh,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                BrowserBody(state, actions, thumbnails, listState, gridState, dragState, now)
+            Column(Modifier.fillMaxSize()) {
+                if (showHome) {
+                    if (!compact) SpaceHero(home, with(density) { (limit - collapsed).toDp() })
+                    home.error?.let { InfoBanner(YunxiaIcons.Warning, it, action = YxAction("重试", home.onRefresh)) }
+                } else if (!state.searchActive && !state.selectionMode) {
+                    val crumbs = state.location.crumbs
+                    Breadcrumbs(
+                        items = crumbs.mapIndexed { i, l -> if (i == 0) l.bucket.name else l.displayName },
+                        onClick = { i -> if (i < crumbs.lastIndex) actions.onNavigate(crumbs[i]) },
+                        onLongClick = { pathEditOpen = true },
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+                if (!state.selectionMode) FilterBar(state, actions, showHome, showingFavorites) {
+                    shortcuts = it
+                    collapsed = 0f
+                }
+                if (!showingFavorites && showPartialSortHint(state.sort, state.hasMore) && !state.initialLoading) {
+                    InfoBanner(
+                        icon = YunxiaIcons.Info,
+                        text = partialSortHint(state.sort, state.loadedCount),
+                        tone = app.yunxia.core.designsystem.component.BadgeTone.Neutral,
+                        action = YxAction(if (state.loadingAll) "加载中…" else "加载全部") { if (!state.loadingAll) actions.onLoadAll() },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing,
+                    onRefresh = { actions.onRefresh(); home?.onRefresh?.invoke() },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    // Expand the header before handing leftover downward motion to pull-to-refresh.
+                    Box(Modifier.fillMaxSize().then(if (showHome) Modifier.nestedScroll(collapse) else Modifier)) {
+                        if (showingFavorites) {
+                            ShortcutList(home, actions) { shortcuts = false }
+                        } else BrowserBody(state, actions, thumbnails, listState, gridState, dragState, now)
+                    }
+                }
             }
         }
     }
@@ -266,7 +306,7 @@ private fun BrowserBody(
     val showSkeleton = state.initialLoading || (state.searchActive && state.searching && state.items.isEmpty())
     when {
         showSkeleton -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { SkeletonRow(count = 9) }
-        state.error != null && state.items.isEmpty() && !state.searchActive -> ScrollableCenter {
+        state.error != null && state.items.isEmpty() && !state.searchActive -> Box(Modifier.fillMaxSize()) {
             val e = state.error
             ErrorPanel(
                 title = e.title,
@@ -302,13 +342,13 @@ private fun BrowserBody(
                 )
             }
         }
-        state.viewMode == ViewMode.List -> FileList(state, actions, thumbs, listThumbPx, listState, dragState, now)
+        state.viewMode == ViewMode.List -> FileList(state, actions, thumbs, listThumbPx, listState, dragState)
         else -> FileGrid(state, actions, thumbs, gridThumbPx, gridState, dragState, now)
     }
 }
 
 @Composable
-private fun ScrollableCenter(content: @Composable () -> Unit) {
+internal fun ScrollableCenter(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { content() }
 }
 
@@ -322,7 +362,6 @@ private fun FileList(
     thumbPx: Int,
     listState: LazyListState,
     dragState: DragSelectState,
-    now: Long,
 ) {
     PrefetchOnScroll(
         snapshot = { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index to listState.layoutInfo.totalItemsCount },
@@ -343,7 +382,7 @@ private fun FileList(
             currentSelection = { state.selection },
             onSelectionChange = actions.onSetSelection,
         ),
-        contentPadding = PaddingValues(bottom = 96.dp),
+        contentPadding = PaddingValues(bottom = 12.dp),
     ) {
         items(state.uploads, key = { "u:" + it.id }) { task ->
             UploadRow(task, onPauseResume = { actions.onPauseResume(task) })
@@ -363,6 +402,8 @@ private fun FileList(
             when (item) {
                 is FileItem.Folder -> FolderRow(
                     item, selected, state.selectionMode, click,
+                    favorite = item.location in state.favoriteLocations,
+                    onFavorite = { actions.onToggleFavorite(item.location) },
                     subtitle = if (state.searchActive) item.location.prefix.removePrefix(state.location.prefix).trimEnd('/').substringBeforeLast('/', "").takeIf { it.isNotEmpty() } else null,
                 )
                 is FileItem.File -> FileRow(
@@ -370,7 +411,6 @@ private fun FileList(
                     selected = selected, selectionMode = state.selectionMode,
                     onClick = click, onMore = { actions.onOpenDetail(item) },
                     parentPath = if (state.searchActive) item.key.removePrefix(state.location.prefix).substringBeforeLast('/', "").takeIf { it.isNotEmpty() }?.let { "$it/" } else null,
-                    now = now,
                 )
             }
         }
@@ -395,9 +435,10 @@ private fun FileGrid(
         enabled = state.hasMore,
         onNearEnd = actions.onLoadMore,
     )
+    val densityForGrid = LocalDensity.current.fontScale
     val sections = remember(state.items, state.sort) { buildSections(state.items, state.sort, now) }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(state.gridColumns),
+        columns = GridCells.Fixed(if (densityForGrid > 1.25f) minOf(2, state.gridColumns) else state.gridColumns),
         state = gridState,
         modifier = Modifier.fillMaxSize().dragSelect(
             state = dragState,
@@ -411,15 +452,15 @@ private fun FileGrid(
             currentSelection = { state.selection },
             onSelectionChange = actions.onSetSelection,
         ),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        contentPadding = PaddingValues(bottom = 96.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
     ) {
         gridItems(state.uploads, key = { "u:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { task ->
             UploadRow(task, onPauseResume = { actions.onPauseResume(task) })
         }
         sections.forEach { section ->
-            item(key = section.key, span = { GridItemSpan(maxLineSpan) }) {
+            if (state.sort.field == SortField.Modified) item(key = section.key, span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     section.title, style = MaterialTheme.typography.titleSmall, color = YunxiaTheme.colors.mutedText,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -428,6 +469,7 @@ private fun FileGrid(
             gridItems(section.items, key = { it.selectionKey() }) { item ->
                 val key = item.selectionKey()
                 GridCell(
+                    actions = actions, favorite = item is FileItem.Folder && item.location in state.favoriteLocations,
                     item = item, thumbnails = thumbnails, thumbPx = thumbPx,
                     selected = key in state.selection, selectionMode = state.selectionMode,
                     onClick = {
@@ -484,6 +526,7 @@ private fun NormalTopBar(state: BrowserUiState, actions: BrowserActions) {
         },
         actions = {
             IconButton(onClick = { actions.onSearchActive(true) }) { Icon(YunxiaIcons.Search, "在文件夹内搜索") }
+            AddMenu(actions)
             Box {
                 IconButton(onClick = { menu = true }) { Icon(YunxiaIcons.More, "更多") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -548,21 +591,41 @@ private fun Modifier.windowInsetsPaddingTop(): Modifier =
     this.windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
 
 @Composable
-private fun FilterBar(state: BrowserUiState, actions: BrowserActions) {
+private fun FilterBar(
+    state: BrowserUiState, actions: BrowserActions, home: Boolean, shortcuts: Boolean, onTab: (Boolean) -> Unit,
+) {
     var sortMenu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        ChoiceChipRow(
-            options = TypeFilter.entries.map { it.label },
-            selected = state.filter.ordinal,
-            onSelect = { actions.onSetFilter(TypeFilter.entries[it]) },
-            modifier = Modifier.weight(1f),
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (home) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(21.dp)) {
+                GalleryTab(if (state.filter == TypeFilter.All) "全部文件" else state.filter.label, !shortcuts) {
+                    if (!shortcuts && state.filter != TypeFilter.All) actions.onSetFilter(TypeFilter.All)
+                    onTab(false)
+                }
+                GalleryTab("常用", shortcuts) { onTab(true) }
+            }
+        } else ChoiceChipRow(
+            options = TypeFilter.entries.map { it.label }, selected = state.filter.ordinal,
+            onSelect = { actions.onSetFilter(TypeFilter.entries[it]) }, modifier = Modifier.weight(1f),
         )
+        if (shortcuts) return@Row
         Box {
             val dir = if (state.sort.ascending) "升序" else "降序"
             IconButton(onClick = { sortMenu = true }) {
-                Icon(YunxiaIcons.Sort, "排序：${sortFieldLabel(state.sort.field)}，$dir", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(YunxiaIcons.Sort, "筛选与排序：${sortFieldLabel(state.sort.field)}，$dir", tint = MaterialTheme.colorScheme.onSurface)
             }
             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                if (home) {
+                    TypeFilter.entries.forEach { type ->
+                        DropdownMenuItem(
+                            text = { Text(if (type == TypeFilter.All) "全部文件" else type.label) },
+                            trailingIcon = { if (state.filter == type) Icon(YunxiaIcons.Check, null, tint = MaterialTheme.colorScheme.primary) },
+                            onClick = { sortMenu = false; actions.onSetFilter(type) },
+                        )
+                    }
+                    HorizontalDivider()
+                }
                 SortField.entries.forEach { field ->
                     val on = state.sort.field == field
                     DropdownMenuItem(
@@ -584,7 +647,7 @@ private fun FilterBar(state: BrowserUiState, actions: BrowserActions) {
             Icon(
                 if (grid) YunxiaIcons.List else YunxiaIcons.Grid,
                 if (grid) "切换为列表" else "切换为网格",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -597,7 +660,7 @@ private fun SelectionActionBar(state: BrowserUiState, actions: BrowserActions) {
     val hasFile = selected.any { it is FileItem.File }
     val onlyFiles = selected.isNotEmpty() && selected.all { it is FileItem.File }
     val singleFolder = selected.singleOrNull() as? FileItem.Folder
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
         Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars).height(64.dp).fillMaxWidth()) {
             BarAction(YunxiaIcons.Download, "下载", enabled = hasFile, onClick = actions.onDownloadSelection, modifier = Modifier.weight(1f))
             BarAction(YunxiaIcons.Link, "复制链接", enabled = hasFile, onClick = actions.onCopyLinksSelection, modifier = Modifier.weight(1f))

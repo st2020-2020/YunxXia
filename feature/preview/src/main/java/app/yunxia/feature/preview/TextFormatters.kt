@@ -165,15 +165,12 @@ internal fun parseCsv(raw: String, delimiter: Char = ',', maxRows: Int = 400): C
     return CsvData(headers, body, truncated)
 }
 
-/** Lightweight Tokyo-Night inspired syntax highlighter for single code/JSON/YAML/XML lines. */
+/** Weight and emphasis inherit the reader's ink in both colour schemes. */
 internal object CodeHighlighter {
-    private val ColorKeyword = Color(0xFFC678DD)
-    private val ColorString = Color(0xFF98C379)
-    private val ColorNumber = Color(0xFFE5C07B)
-    private val ColorComment = Color(0xFF7B8499)
-    private val ColorKey = Color(0xFF61AFEF)
-    private val ColorTag = Color(0xFFE06C75)
-    private val ColorLiteral = Color(0xFFD19A66)
+    private val keyword = SpanStyle(fontWeight = FontWeight.Bold)
+    private val literal = SpanStyle(fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic)
+    private val quoted = SpanStyle(fontStyle = FontStyle.Italic)
+    private val comment = SpanStyle(color = Color(0xFF797979), fontStyle = FontStyle.Italic)
 
     private val KEYWORDS = setOf(
         "fun", "val", "var", "class", "interface", "object", "enum", "sealed", "data", "override",
@@ -214,7 +211,7 @@ internal object CodeHighlighter {
         val m = JSON_LINE.matchEntire(line)
         if (m != null) {
             append(m.groupValues[1])
-            withStyle(SpanStyle(color = ColorKey)) { append(m.groupValues[2]) }
+            withStyle(keyword) { append(m.groupValues[2]) }
             append(m.groupValues[3])
             appendValue(m.groupValues[4])
         } else {
@@ -225,13 +222,13 @@ internal object CodeHighlighter {
     private fun highlightKeyValue(line: String): AnnotatedString = buildAnnotatedString {
         val trimmed = line.trimStart()
         if (trimmed.startsWith("#") || trimmed.startsWith(";")) {
-            withStyle(SpanStyle(color = ColorComment, fontStyle = FontStyle.Italic)) { append(line) }
+            withStyle(comment) { append(line) }
             return@buildAnnotatedString
         }
         val m = YAML_KEY.matchEntire(line)
         if (m != null) {
             append(m.groupValues[1])
-            withStyle(SpanStyle(color = ColorKey)) { append(m.groupValues[2]) }
+            withStyle(keyword) { append(m.groupValues[2]) }
             append(m.groupValues[3])
             appendValue(m.groupValues[4])
         } else {
@@ -242,13 +239,13 @@ internal object CodeHighlighter {
     private fun highlightXml(line: String): AnnotatedString = buildAnnotatedString {
         val trimmed = line.trimStart()
         if (trimmed.startsWith("<!--")) {
-            withStyle(SpanStyle(color = ColorComment, fontStyle = FontStyle.Italic)) { append(line) }
+            withStyle(comment) { append(line) }
             return@buildAnnotatedString
         }
         var pos = 0
         for (match in XML_TAG.findAll(line)) {
             if (match.range.first > pos) appendStrings(line.substring(pos, match.range.first))
-            withStyle(SpanStyle(color = ColorTag)) { append(match.value) }
+            withStyle(keyword) { append(match.value) }
             pos = match.range.last + 1
         }
         if (pos < line.length) appendStrings(line.substring(pos))
@@ -265,7 +262,7 @@ internal object CodeHighlighter {
                     end++
                 }
                 val to = (end + 1).coerceAtMost(segment.length)
-                withStyle(SpanStyle(color = ColorString)) { append(segment.substring(i, to)) }
+                withStyle(quoted) { append(segment.substring(i, to)) }
                 i = to
             } else {
                 append(ch)
@@ -284,10 +281,10 @@ internal object CodeHighlighter {
                 appendStrings(rest.substring(idx.coerceAtLeast(0)))
             }
             core.equals("true", true) || core.equals("false", true) || core.equals("null", true) -> {
-                withStyle(SpanStyle(color = ColorLiteral, fontWeight = FontWeight.Medium)) { append(rest) }
+                withStyle(literal) { append(rest) }
             }
             core.toDoubleOrNull() != null -> {
-                withStyle(SpanStyle(color = ColorNumber)) { append(rest) }
+                withStyle(literal) { append(rest) }
             }
             else -> append(rest)
         }
@@ -305,7 +302,7 @@ internal object CodeHighlighter {
                 (hashComment && ch == '#') ||
                 (dashComment && ch == '-' && i + 1 < n && line[i + 1] == '-')
             ) {
-                withStyle(SpanStyle(color = ColorComment, fontStyle = FontStyle.Italic)) { append(line.substring(i)) }
+                withStyle(comment) { append(line.substring(i)) }
                 break
             }
             // Strings
@@ -316,7 +313,7 @@ internal object CodeHighlighter {
                     end++
                 }
                 val to = (end + 1).coerceAtMost(n)
-                withStyle(SpanStyle(color = ColorString)) { append(line.substring(i, to)) }
+                withStyle(quoted) { append(line.substring(i, to)) }
                 i = to
                 continue
             }
@@ -327,8 +324,8 @@ internal object CodeHighlighter {
                 val word = line.substring(i, end)
                 val lower = word.lowercase()
                 when {
-                    lower in KEYWORDS -> withStyle(SpanStyle(color = ColorKeyword, fontWeight = FontWeight.Medium)) { append(word) }
-                    lower in LITERALS -> withStyle(SpanStyle(color = ColorLiteral)) { append(word) }
+                    lower in KEYWORDS -> withStyle(keyword) { append(word) }
+                    lower in LITERALS -> withStyle(literal) { append(word) }
                     else -> append(word)
                 }
                 i = end
@@ -338,7 +335,7 @@ internal object CodeHighlighter {
             if (ch.isDigit() && (i == 0 || !line[i - 1].isLetterOrDigit())) {
                 var end = i + 1
                 while (end < n && (line[end].isDigit() || line[end] in ".xXaAbBcCdDeEfFlL_")) end++
-                withStyle(SpanStyle(color = ColorNumber)) { append(line.substring(i, end)) }
+                withStyle(literal) { append(line.substring(i, end)) }
                 i = end
                 continue
             }

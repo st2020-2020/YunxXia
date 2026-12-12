@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,23 +22,28 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +54,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yunxia.core.data.Account
 import app.yunxia.core.data.BucketSummary
@@ -71,6 +79,7 @@ import app.yunxia.core.designsystem.format.formatCount
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 import app.yunxia.core.oss.Acl
+import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.StorageClass
 
 class BucketsActions(
@@ -87,44 +96,95 @@ class BucketsActions(
     val onSwitchAccount: (String) -> Unit = {},
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BucketsRoute(
     onOpenLocation: (Location) -> Unit,
     onAddAccount: () -> Unit,
     onManageAccounts: () -> Unit,
+    onOpenPreview: (BucketRef, String) -> Unit,
+    onShareLink: (BucketRef, String) -> Unit,
+    onUpload: (Location) -> Unit,
 ) {
     val graph = LocalDataGraph.current
     val vm: BucketsViewModel = viewModel { BucketsViewModel(graph.accounts, graph.buckets) }
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val actions = remember(vm, onOpenLocation, onAddAccount, onManageAccounts) {
-        BucketsActions(
-            onOpenLocation = onOpenLocation,
-            onAddAccount = { vm.setAccountSheet(false); onAddAccount() },
-            onManageAccounts = { vm.setAccountSheet(false); onManageAccounts() },
-            onRefresh = vm::refresh,
-            onQuery = vm::setQuery,
-            onSearching = vm::setSearching,
-            onSort = vm::setSort,
-            onToggleEditing = vm::toggleEditing,
-            onRemoveFavorite = vm::removeFavorite,
-            onAccountSheet = vm::setAccountSheet,
-            onSwitchAccount = vm::switchAccount,
-        )
+    val account = state.current
+    var selected by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    var choosing by rememberSaveable(account?.id) { mutableStateOf(false) }
+    fun dismiss() {
+        choosing = false
+        vm.setSearching(false)
+        if (state.editingFavorites) vm.toggleEditing()
     }
-    BucketsContent(state, actions)
+    val actions = BucketsActions(
+        onOpenLocation = {
+            dismiss()
+            selected = it.bucket.name
+            if (it.prefix.isNotEmpty()) onOpenLocation(it)
+        },
+        onAddAccount = { vm.setAccountSheet(false); onAddAccount() },
+        onManageAccounts = { vm.setAccountSheet(false); onManageAccounts() },
+        onRefresh = vm::refresh,
+        onQuery = vm::setQuery,
+        onSearching = vm::setSearching,
+        onSort = vm::setSort,
+        onToggleEditing = vm::toggleEditing,
+        onRemoveFavorite = vm::removeFavorite,
+        onAccountSheet = vm::setAccountSheet,
+        onSwitchAccount = { dismiss(); vm.switchAccount(it) },
+    )
+    val spaces = state.spaces
+    if (spaces.isEmpty() || account == null) {
+        BucketsContent(state, actions)
+        return
+    }
+    val index = spaceIndex(spaces, selected)
+    val bucket = spaces[index].ref
+    val home = StorageHome(
+        spaces, index, state.shortcuts.filter { it.location.bucket == bucket },
+        onSwitch = { selected = spaces[it].ref.name },
+        onChoose = { choosing = true },
+        onRefresh = vm::refresh,
+        error = state.error?.title,
+    )
+    key(account.id, bucket) {
+        // Retire the previous browser and its transfer collector when the user changes spaces.
+        CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
+            BrowserRoute(
+                Location(bucket), onOpenLocation, {}, onOpenPreview, onShareLink, onUpload,
+                home = home, accountId = account.id,
+            )
+        }
+    }
+    if (choosing) {
+        ModalBottomSheet(
+            onDismissRequest = { dismiss() },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Box(Modifier.fillMaxHeight(.78f)) {
+                BucketsContent(state, actions, inSheet = true, selected = bucket)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BucketsContent(state: BucketsUiState, actions: BucketsActions, modifier: Modifier = Modifier) {
+internal fun BucketsContent(state: BucketsUiState, actions: BucketsActions, modifier: Modifier = Modifier, inSheet: Boolean = false, selected: BucketRef? = null) {
     val refreshing = state.loading && state.totalBuckets > 0
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = actions.onRefresh,
-        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.statusBars),
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).then(if (inSheet) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)),
     ) {
         val noBuckets = state.totalBuckets == 0
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "heading") {
+                Text(if (inSheet) "切换空间" else "云匣", style = if (inSheet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            }
             item(key = "search") {
                 val avatar: @Composable () -> Unit = { AccountButton(state.current, onClick = { actions.onAccountSheet(true) }) }
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -186,7 +246,7 @@ internal fun BucketsContent(state: BucketsUiState, actions: BucketsActions, modi
                     state.groups.forEach { group ->
                         item(key = "region-" + group.region) { RegionHeader(group.title) }
                         items(group.buckets, key = { it.ref.region + "/" + it.ref.name }) { bucket ->
-                            BucketRow(bucket, onClick = { actions.onOpenLocation(Location(bucket.ref)) })
+                            BucketRow(bucket, onClick = { actions.onOpenLocation(Location(bucket.ref)) }, selected = bucket.ref == selected)
                         }
                     }
                 }
@@ -258,7 +318,7 @@ private fun AllBucketsHeader(state: BucketsUiState, actions: BucketsActions) {
 }
 
 @Composable
-internal fun BucketRow(bucket: BucketSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun BucketRow(bucket: BucketSummary, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -291,7 +351,8 @@ internal fun BucketRow(bucket: BucketSummary, onClick: () -> Unit, modifier: Mod
                 }
             }
         }
-        Icon(YunxiaIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
+        if (selected) Icon(YunxiaIcons.Check, "当前空间", tint = MaterialTheme.colorScheme.primary)
+        else Icon(YunxiaIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -340,7 +401,7 @@ private fun FavoriteCard(fav: Favorite, editing: Boolean, onClick: () -> Unit, o
 private fun AccountSheet(state: BucketsUiState, actions: BucketsActions) {
     val now = remember { System.currentTimeMillis() }
     ModalBottomSheet(onDismissRequest = { actions.onAccountSheet(false) }) {
-        Column(Modifier.padding(bottom = 16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text("账号", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             state.accounts.forEach { account ->
                 val current = account.id == state.current?.id
@@ -371,7 +432,7 @@ private fun AccountSheet(state: BucketsUiState, actions: BucketsActions) {
 }
 
 @Composable
-private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+internal fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,

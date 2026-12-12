@@ -1,5 +1,6 @@
 package app.yunxia.core.designsystem.component
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,15 +15,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.yunxia.core.designsystem.R
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 
 /** Kinds of file/folder tile. */
 enum class FileTileKind { Folder, Image, Video, Audio, Pdf, Text, Archive, Other }
 
-/** Tonal square tile with a type glyph (video: dark tile with white play glyph). */
+@Composable
+fun MarkdownTile(modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    Image(painterResource(R.drawable.markdown), null, modifier.size(size))
+}
+
+/** Neutral file glyphs, with a folded tab silhouette for folders. */
 @Composable
 fun FileTypeTile(
     kind: FileTileKind,
@@ -30,6 +38,10 @@ fun FileTypeTile(
     size: Dp = 44.dp,
     cornerRadius: Dp = 10.dp,
 ) {
+    if (kind == FileTileKind.Folder) {
+        Image(painterResource(R.drawable.folder), null, modifier.size(size))
+        return
+    }
     val c = YunxiaTheme.colors
     val m = MaterialTheme.colorScheme
     val (bg: Color, fg: Color, icon: ImageVector) = when (kind) {

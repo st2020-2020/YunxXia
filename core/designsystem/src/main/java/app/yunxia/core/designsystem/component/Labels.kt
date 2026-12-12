@@ -55,15 +55,15 @@ fun StatusBadge(text: String, tone: BadgeTone = BadgeTone.Neutral, modifier: Mod
     )
 }
 
-/** Quiet section title (14sp, muted) with an optional trailing text action. */
+/** Section title with an optional trailing text action. */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, action: YxAction? = null) {
     Row(
-        modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = if (action != null) 4.dp else 16.dp),
+        modifier.fillMaxWidth().height(48.dp).padding(start = 24.dp, end = if (action != null) 12.dp else 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text, style = MaterialTheme.typography.titleSmall, color = YunxiaTheme.colors.mutedText,
+            text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (action != null) TextButton(onClick = action.onClick) { Text(action.label) }
@@ -73,8 +73,8 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, action: YxAction?
 /** Region group header in the bucket list (primary, 13sp, 32dp high). */
 @Composable
 fun RegionHeader(text: String, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(32.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-        Text(text, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    Box(modifier.fillMaxWidth().height(32.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
+        Text(text, color = YunxiaTheme.colors.mutedText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 

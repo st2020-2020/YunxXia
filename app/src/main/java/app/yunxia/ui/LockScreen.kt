@@ -25,7 +25,7 @@ fun LockScreen(onUnlock: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            YunxiaBrandMark(size = 72.dp)
+            YunxiaBrandMark(size = 192.dp)
             Text("云匣已锁定", style = MaterialTheme.typography.titleLarge)
             Text("验证指纹或锁屏密码后继续", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onUnlock) { Text("解锁") }

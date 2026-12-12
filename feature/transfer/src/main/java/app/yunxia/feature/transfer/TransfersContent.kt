@@ -1,5 +1,6 @@
 package app.yunxia.feature.transfer
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +13,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,6 +33,8 @@ import app.yunxia.core.data.ErrorKind
 import app.yunxia.core.data.TransferTask
 import app.yunxia.core.designsystem.component.EmptyState
 import app.yunxia.core.designsystem.component.ErrorPanel
+import app.yunxia.core.designsystem.component.GalleryHeader
+import app.yunxia.core.designsystem.component.GalleryTab
 import app.yunxia.core.designsystem.component.InfoBanner
 import app.yunxia.core.designsystem.component.YxAction
 import app.yunxia.core.designsystem.icon.YunxiaIcons
@@ -61,22 +62,15 @@ internal fun TransfersContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            Header(state, tab, actions)
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
-                Tab(selected = tab == TAB_RUNNING, onClick = { onTab(TAB_RUNNING) }, text = {
-                    Text(if (state.running.isEmpty()) "进行中" else "进行中 ${state.running.size}")
-                })
-                Tab(selected = tab == TAB_FINISHED, onClick = { onTab(TAB_FINISHED) }, text = { Text("已完成") })
-                Tab(selected = tab == TAB_FAILED, onClick = { onTab(TAB_FAILED) }, text = {
-                    Row {
-                        Text("失败")
-                        if (state.failed.isNotEmpty()) {
-                            Text(" ${state.failed.size}", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                })
+            Header(state, actions)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                val running = if (state.running.isEmpty()) "进行中" else "进行中 ${state.running.size}"
+                val failed = if (state.failed.isEmpty()) "失败" else "失败 ${state.failed.size}"
+                GalleryTab(running, tab == TAB_RUNNING) { onTab(TAB_RUNNING) }
+                GalleryTab("已完成", tab == TAB_FINISHED) { onTab(TAB_FINISHED) }
+                GalleryTab(failed, tab == TAB_FAILED) { onTab(TAB_FAILED) }
             }
-            HorizontalDivider(color = YunxiaTheme.colors.divider)
             when (tab) {
                 TAB_RUNNING -> RunningList(state, actions, now)
                 TAB_FINISHED -> FinishedList(state, actions, now)
@@ -87,9 +81,8 @@ internal fun TransfersContent(
 }
 
 @Composable
-private fun Header(state: TransfersUiState, tab: Int, actions: TransfersActions) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("传输", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+private fun Header(state: TransfersUiState, actions: TransfersActions) {
+    GalleryHeader("传输") {
         if (state.running.isNotEmpty()) {
             val resume = state.allPaused
             TextButton(actions.onTogglePauseAll) {
@@ -115,8 +108,8 @@ private fun RunningList(state: TransfersUiState, actions: TransfersActions, now:
             item(key = "wifi-banner") {
                 InfoBanner(
                     icon = YunxiaIcons.Wifi,
-                    text = "${waiting.size} 个下载在等待 Wi-Fi：超过 ${state.wifiThresholdMb} MB 的文件默认不使用移动流量。",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    text = "${waiting.size} 个下载等待 Wi-Fi，超过 ${state.wifiThresholdMb} MB。",
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     action = YxAction("现在下载") { actions.onDownloadNow(waiting.map { it.id }) },
                 )
             }
@@ -133,7 +126,7 @@ private fun FinishedList(state: TransfersUiState, actions: TransfersActions, now
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "clear") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${state.finished.size} 条记录", style = MaterialTheme.typography.bodySmall,
                     color = YunxiaTheme.colors.mutedText, modifier = Modifier.weight(1f),

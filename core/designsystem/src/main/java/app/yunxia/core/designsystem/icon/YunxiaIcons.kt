@@ -31,22 +31,17 @@ private const val DOC = "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2
  */
 object YunxiaIcons {
     val Bucket: ImageVector by lazy {
-        strokeIcon("Bucket", "M4 6.5l1.8 12.2A2 2 0 0 0 7.8 20.5h8.4a2 2 0 0 0 2-1.8L20 6.5", "M4 6.5a8 2.5 0 1 0 16 0a8 2.5 0 1 0 -16 0")
+        strokeIcon("Bucket", "M3 9.2 5.7 4.6A2 2 0 0 1 7.4 3.6h9.2a2 2 0 0 1 1.7 1L21 9.2M3 9.2h18v8.2a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.4zM9.5 13h5")
     }
-    val Transfer: ImageVector by lazy { strokeIcon("Transfer", "M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4") }
+    val Plus: ImageVector by lazy { strokeIcon("Plus", "M4 12h16M12 4v16") }
+    val Transfer: ImageVector by lazy { strokeIcon("Transfer", "M7 20V4m-4.5 4.6L7 4l4.4 4.6M17 4v16m-4.4-4.6L17 20l4.5-4.6") }
     val Settings: ImageVector by lazy {
-        strokeIcon(
-            "Settings",
-            "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1",
-            "M13 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
-            "M7 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
-            "M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
-        )
+        strokeIcon("Settings", circ(12, 12, 3.25), "M10.3 2.2h3.4l.65 2.3 2.3 1.3L19 5.3l1.8 3.2-1.7 1.8v3.4l1.7 1.8-1.8 3.2-2.35-.5-2.3 1.3-.65 2.3h-3.4l-.65-2.3-2.3-1.3-2.35.5-1.8-3.2 1.7-1.8v-3.4L3.2 8.5 5 5.3l2.35.5 2.3-1.3z")
     }
-    val Back: ImageVector by lazy { strokeIcon("Back", "M19 12H5M11 6l-6 6 6 6") }
+    val Back: ImageVector by lazy { strokeIcon("Back", "M15 4l-8 8 8 8") }
     val Close: ImageVector by lazy { strokeIcon("Close", "M6 6l12 12M18 6L6 18") }
     val Search: ImageVector by lazy { strokeIcon("Search", circ(11, 11, 6.5), "M16 16l4.5 4.5") }
-    val More: ImageVector by lazy { fillIcon("More", circ(12, 5, 1.8), circ(12, 12, 1.8), circ(12, 19, 1.8)) }
+    val More: ImageVector by lazy { fillIcon("More", circ(4.5, 12, 1.7), circ(12, 12, 1.7), circ(19.5, 12, 1.7)) }
     val Folder: ImageVector by lazy { strokeIcon("Folder", FOLDER) }
     val FolderPlus: ImageVector by lazy { strokeIcon("FolderPlus", FOLDER, "M12 10.5v5M9.5 13h5") }
     val FolderMove: ImageVector by lazy { strokeIcon("FolderMove", FOLDER, "M8 13h8M13 10l3 3-3 3") }
@@ -71,7 +66,7 @@ object YunxiaIcons {
     val CheckCircle: ImageVector by lazy { strokeIcon("CheckCircle", circ(12, 12, 9), "M8 12.5l3 3 5-6") }
     val ChevronRight: ImageVector by lazy { strokeIcon("ChevronRight", "M9 6l6 6-6 6") }
     val ChevronDown: ImageVector by lazy { strokeIcon("ChevronDown", "M6 9l6 6 6-6") }
-    val Sort: ImageVector by lazy { strokeIcon("Sort", "M4 7h16M7 12h10M10 17h4") }
+    val Sort: ImageVector by lazy { strokeIcon("Sort", "M3 6h12M3 12h9M3 18h6M18 4v16m-3.4-3.6L18 20l3.4-3.6") }
     val Grid: ImageVector by lazy { strokeIcon("Grid", rr(4, 4, 6, 6, 1.5), rr(14, 4, 6, 6, 1.5), rr(4, 14, 6, 6, 1.5), rr(14, 14, 6, 6, 1.5)) }
     val List: ImageVector by lazy { strokeIcon("List", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01") }
     val Filter: ImageVector by lazy { strokeIcon("Filter", "M3 5h18l-7 8v6l-4 2v-8z") }

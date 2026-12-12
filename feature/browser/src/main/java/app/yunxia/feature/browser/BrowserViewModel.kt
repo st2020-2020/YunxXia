@@ -82,6 +82,7 @@ data class BrowserUiState(
     val dialog: BrowserDialog? = null,
     val isFavorite: Boolean = false,
     val favoriteLocations: Set<Location> = emptySet(),
+    val favoriteFiles: Set<String> = emptySet(),
     val busy: Boolean = false,
 ) {
     val selectionMode: Boolean get() = selection.isNotEmpty()
@@ -155,8 +156,9 @@ class BrowserViewModel(
             uploads = uploads,
             detail = c.detail,
             dialog = c.dialog,
-            isFavorite = favorites.any { it.location == location },
-            favoriteLocations = favorites.map { it.location }.toSet(),
+            isFavorite = favorites.any { it.fileKey == null && it.location == location },
+            favoriteLocations = favorites.filter { it.fileKey == null }.map { it.location }.toSet(),
+            favoriteFiles = favorites.filter { it.location.bucket == location.bucket }.mapNotNull { it.fileKey }.toSet(),
             busy = c.busy,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserUiState(location))
@@ -580,10 +582,24 @@ class BrowserViewModel(
         }
     }
 
+    fun toggleFileFavorite(key: String) {
+        viewModelScope.launch {
+            try {
+                val add = key !in uiState.value.favoriteFiles
+                buckets.setFileFavorite(location.bucket, key, add)
+                message(if (add) "已加入常用" else "已移出常用")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.toUiError().title)
+            }
+        }
+    }
+
     fun toggleFavorite(target: Location = location) {
         viewModelScope.launch {
             try {
-                if (buckets.favorites.value.any { it.location == target }) {
+                if (buckets.favorites.value.any { it.fileKey == null && it.location == target }) {
                     buckets.removeFavorite(target)
                     message("已取消常用")
                 } else {

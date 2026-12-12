@@ -11,13 +11,23 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yunxia.core.data.LocalDataGraph
@@ -50,19 +60,28 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.Light -> false
                 ThemeMode.Dark -> true
             }
+            LaunchedEffect(dark) {
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = !dark
+                bars.isAppearanceLightNavigationBars = !dark
+            }
             val chrome = remember { AppChrome() }
             YunxiaTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
                 CompositionLocalProvider(
                     LocalDataGraph provides graph,
                     LocalAppChrome provides chrome,
                 ) {
-                    if (locked) {
-                        LockScreen(onUnlock = ::showBiometricPrompt)
-                    } else {
-                        YunxiaRoot(
-                            sharedItems = sharedItems,
-                            onSharedItemsConsumed = { sharedItems = emptyList() },
-                        )
+                    Surface {
+                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                            if (locked) {
+                                LockScreen(onUnlock = ::showBiometricPrompt)
+                            } else {
+                                YunxiaRoot(
+                                    sharedItems = sharedItems,
+                                    onSharedItemsConsumed = { sharedItems = emptyList() },
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -3,7 +3,6 @@ package app.yunxia.core.designsystem.component
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,9 +42,9 @@ fun ChoiceChipRow(
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            val shape = RoundedCornerShape(8.dp)
+            val shape = CircleShape
             Row(
-                Modifier.height(32.dp).clip(shape)
+                Modifier.height(38.dp).clip(shape)
                     .then(if (on) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                     else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape))
                     .selectable(on, role = Role.RadioButton, onClick = { onSelect(i) })
@@ -64,7 +62,7 @@ fun ChoiceChipRow(
     }
 }
 
-/** Outlined 40dp pill with equal-width segments (e.g. AccessKey | STS 临时凭证). */
+/** Inset pill with equal-width segments (e.g. AccessKey | STS 临时凭证). */
 @Composable
 fun SegmentedChoice(
     options: List<String>,
@@ -73,22 +71,20 @@ fun SegmentedChoice(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), CircleShape),
+        modifier.fillMaxWidth().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp),
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Row(
-                Modifier.weight(1f).height(40.dp)
-                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                    .background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
                     .selectable(on, role = Role.RadioButton, onClick = { onSelect(i) }),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                if (on) Icon(YunxiaIcons.Check, null, Modifier.padding(end = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 Text(
                     label, style = MaterialTheme.typography.labelLarge,
-                    color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

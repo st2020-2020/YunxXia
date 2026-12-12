@@ -1,8 +1,8 @@
 package app.yunxia.feature.browser
 
+import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.app.Activity
 import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -179,7 +179,7 @@ internal fun ShareLinkContent(
             )
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -316,7 +316,7 @@ private fun DomainRow(state: ShareUiState, actions: ShareActions) {
             Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .then(if (custom != null) Modifier.clickable(role = Role.Button) { menu = true } else Modifier)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -382,7 +382,7 @@ private fun QrCard(state: ShareUiState, onSave: () -> Unit) {
         value = withContext(Dispatchers.Default) { renderQrBitmap(link.url).asImageBitmap() }
     }
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+        Modifier.padding(horizontal = 24.dp, vertical = 8.dp).fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

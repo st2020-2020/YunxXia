@@ -67,9 +67,9 @@ import app.yunxia.core.data.CredentialType
 import app.yunxia.core.data.ErrorKind
 import app.yunxia.core.data.LocalDataGraph
 import app.yunxia.core.data.UiError
+import app.yunxia.core.designsystem.component.ChoiceChipRow
 import app.yunxia.core.designsystem.component.SegmentedChoice
 import app.yunxia.core.designsystem.component.SwitchRow
-import app.yunxia.core.designsystem.component.ChoiceChipRow
 import app.yunxia.core.designsystem.component.rememberCopier
 import app.yunxia.core.designsystem.format.regionDisplayName
 import app.yunxia.core.designsystem.icon.YunxiaIcons
@@ -166,7 +166,7 @@ internal fun AddAccountContent(state: AddAccountUiState, actions: AddAccountActi
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SegmentedChoice(
@@ -383,7 +383,7 @@ private fun AdvancedSection(
                 onCheckedChange = { v -> onEdit { it.copy(manualOnly = v) } },
             )
             if (form.manualOnly) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = form.bucketName,
                         onValueChange = { v -> onEdit { it.copy(bucketName = v.trim()) } },

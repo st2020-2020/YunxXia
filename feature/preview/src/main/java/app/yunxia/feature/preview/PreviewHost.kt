@@ -3,6 +3,7 @@ package app.yunxia.feature.preview
 import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,7 +39,7 @@ private class RepositoryUrls(private val objects: ObjectRepository) : PreviewUrl
     }
 }
 
-/** Wires the ViewModel, immersive system bars and the always-dark theme around [PreviewScreenContent]. */
+/** Wires the ViewModel, immersive system bars and the reading or media palette around [PreviewScreenContent]. */
 @Composable
 internal fun PreviewHost(
     bucket: BucketRef,
@@ -56,7 +58,8 @@ internal fun PreviewHost(
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
 
     val canToggle = state.kind == PreviewKind.Image || state.kind == PreviewKind.Video
-    ImmersiveSystemBars(hidden = !chromeVisible && canToggle && state.phase == PreviewPhase.Ready)
+    val dark = canToggle || state.kind == PreviewKind.Audio || MaterialTheme.colorScheme.surface.luminance() < .5f
+    ImmersiveSystemBars(hidden = !chromeVisible && canToggle && state.phase == PreviewPhase.Ready, light = !dark)
 
     LaunchedEffect(state.message) {
         val m = state.message ?: return@LaunchedEffect
@@ -93,7 +96,7 @@ internal fun PreviewHost(
         if (file != null) rememberMediaUi(remember(file.key) { urls.mediaUrl(file) }) else null
     } else null
 
-    YunxiaTheme(darkTheme = true) {
+    YunxiaTheme(darkTheme = dark, dynamicColor = graph.settings.settings.collectAsState().value.dynamicColor) {
         PreviewScreenContent(
             state = state,
             urls = urls,

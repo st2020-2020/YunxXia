@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,14 +52,14 @@ import app.yunxia.core.data.FileItem
 import app.yunxia.core.designsystem.component.rememberCopier
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 
-private val ToolbarBg = Color(0xFF171A21)
-private val ToolbarBorder = Color(0xFF282D3B)
-private val PillSelectedBg = Color(0xFF2563EB)
-private val LineNumberColor = Color(0xFF5D657A)
-private val TableSurface = Color(0xFF171A21)
-private val TableHeaderBg = Color(0xFF1F2430)
-private val TableAltBg = Color(0xFF13161D)
-private val TableBorder = Color(0xFF2A3040)
+private val ToolbarBg @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+private val ToolbarBorder @Composable get() = MaterialTheme.colorScheme.outlineVariant
+private val PillSelectedBg @Composable get() = MaterialTheme.colorScheme.surface
+private val LineNumberColor @Composable get() = PreviewColors.Muted
+private val TableSurface @Composable get() = MaterialTheme.colorScheme.surface
+private val TableHeaderBg @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+private val TableAltBg @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+private val TableBorder @Composable get() = MaterialTheme.colorScheme.outlineVariant
 
 /**
  * Rich viewer for Markdown, CSV/TSV, JSON, source code, and plain text.
@@ -85,7 +86,8 @@ internal fun TextPane(
     var fontScale by rememberSaveable { mutableFloatStateOf(1.0f) }
     val copyAll = rememberCopier("文本内容")
 
-    val toolbarHeight = 46.dp
+    val density = LocalDensity.current
+    var toolbarHeight by remember { mutableStateOf(46.dp) }
     val contentTop = topInset + toolbarHeight
 
     Box(modifier.fillMaxSize()) {
@@ -143,7 +145,8 @@ internal fun TextPane(
             onCopyAll = { copyAll(content.rawText) },
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = topInset, start = 14.dp, end = 14.dp),
+                .padding(top = topInset, start = 14.dp, end = 14.dp)
+                .onSizeChanged { toolbarHeight = with(density) { it.height.toDp() } },
         )
     }
 }
@@ -165,7 +168,7 @@ private fun TextToolbar(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = ToolbarBg.copy(alpha = 0.94f),
+        color = ToolbarBg,
         border = BorderStroke(1.dp, ToolbarBorder),
         modifier = modifier.fillMaxWidth().heightIn(min = 40.dp),
     ) {
@@ -227,7 +230,7 @@ private fun ModeChip(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = when {
-                selected -> Color.White
+                selected -> MaterialTheme.colorScheme.primary
                 enabled -> PreviewColors.OnBackground
                 else -> PreviewColors.Muted.copy(alpha = 0.45f)
             },
@@ -378,7 +381,7 @@ private fun CsvTablePane(
                     csv.headers.forEach { h ->
                         Text(
                             h.ifEmpty { "—" },
-                            color = Color.White,
+                            color = PreviewColors.OnBackground,
                             fontSize = (13.5f * fontScale).sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,

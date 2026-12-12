@@ -29,6 +29,7 @@ import app.yunxia.core.data.TransferTask
 import app.yunxia.core.data.UiError
 import app.yunxia.core.data.UploadItem
 import app.yunxia.core.data.UploadOptions
+import app.yunxia.core.data.withFileFavorite
 import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.BucketStat
@@ -148,10 +149,14 @@ class FakeBucketRepository(buckets: List<BucketSummary> = FakeData.buckets) : Bu
     override val favorites = MutableStateFlow(listOf(Favorite(FakeData.root, "照片 2026")))
     override suspend fun refresh() {}
     override suspend fun addFavorite(location: Location, label: String) {
-        favorites.update { list -> list.filterNot { it.location == location } + Favorite(location, label) }
+        favorites.update { list -> list.filterNot { it.fileKey == null && it.location == location } + Favorite(location, label) }
     }
+    override suspend fun setFileFavorite(bucket: BucketRef, key: String, enabled: Boolean) {
+        favorites.update { it.withFileFavorite(bucket, key, enabled) }
+    }
+
     override suspend fun removeFavorite(location: Location) {
-        favorites.update { list -> list.filterNot { it.location == location } }
+        favorites.update { list -> list.filterNot { it.fileKey == null && it.location == location } }
     }
 }
 

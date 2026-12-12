@@ -20,6 +20,10 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
+if (System.getenv("GITHUB_REF_TYPE") == "tag") {
+    check(hasReleaseSigning) { "Refusing to publish a debug-signed beta" }
+}
+
 android {
     namespace = "app.yunxia"
     compileSdk {
@@ -30,8 +34,8 @@ android {
         applicationId = "app.yunxia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     signingConfigs {

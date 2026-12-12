@@ -43,6 +43,7 @@ interface BucketRepository {
     val favorites: StateFlow<List<Favorite>>
     suspend fun addFavorite(location: Location, label: String = location.displayName)
     suspend fun removeFavorite(location: Location)
+    suspend fun setFileFavorite(bucket: BucketRef, key: String, enabled: Boolean)
 }
 
 interface ObjectRepository {

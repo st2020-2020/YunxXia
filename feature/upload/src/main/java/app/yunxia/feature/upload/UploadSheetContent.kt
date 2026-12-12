@@ -119,7 +119,7 @@ internal fun UploadSheetContent(
             Button(
                 onClick = actions.onSubmit,
                 enabled = state.incoming.isNotEmpty() && !state.submitting,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(52.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(52.dp),
             ) { Text("上传 ${state.incoming.size} 个文件") }
         }
     }
@@ -149,12 +149,12 @@ internal fun UploadSheetContent(
 @Composable
 private fun TargetRow(ossPath: String, onChange: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("上传到", style = MaterialTheme.typography.labelMedium, color = YunxiaTheme.colors.mutedText)
-            Text(ossPath, style = YunxiaTheme.mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("上传到", style = MaterialTheme.typography.titleLarge)
+            Text(ossPath, color = YunxiaTheme.colors.mutedText, style = YunxiaTheme.mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onChange) { Text("更改") }
     }
@@ -166,10 +166,10 @@ private fun SourceTiles(actions: UploadActions) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SourceTile(YunxiaIcons.Photo, "照片和视频", actions.onPickMedia, Modifier.weight(1f))
+        SourceTile(YunxiaIcons.Photo, "相册", actions.onPickMedia, Modifier.weight(1f))
         SourceTile(YunxiaIcons.File, "文件", actions.onPickFiles, Modifier.weight(1f))
         SourceTile(YunxiaIcons.Camera, "拍照", actions.onTakePhoto, Modifier.weight(1f))
-        SourceTile(YunxiaIcons.FolderPlus, "新建文件夹", actions.onNewFolder, Modifier.weight(1f))
+        SourceTile(YunxiaIcons.FolderPlus, "新建目录", actions.onNewFolder, Modifier.weight(1f))
     }
 }
 
@@ -177,14 +177,13 @@ private fun SourceTiles(actions: UploadActions) {
 private fun SourceTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.heightIn(min = 88.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+            Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         Text(
@@ -202,14 +201,14 @@ private fun IncomingList(state: UploadUiState, onRemove: (String) -> Unit) {
         Text(
             "${formatCount(state.incoming.size.toLong())} 个文件 · 共 ${formatBytes(state.incomingBytes)}",
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
         shown.forEach { IncomingRow(it, onRemove) }
         if (more > 0) {
             Text(
                 "还有 $more 个文件",
                 style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
         }
     }
@@ -218,7 +217,7 @@ private fun IncomingList(state: UploadUiState, onRemove: (String) -> Unit) {
 @Composable
 private fun IncomingRow(item: UploadItem, onRemove: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 24.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -259,7 +258,7 @@ private fun OptionsSection(state: UploadUiState, actions: UploadActions, nowMill
             namingPreviewLine(sample, o.naming, nowMillis),
             style = YunxiaTheme.mono, color = YunxiaTheme.colors.mutedText,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
         MenuRow(YunxiaIcons.Copy, "同名文件", ConflictChoices, o.conflict, actions.onConflict)
         MenuRow(YunxiaIcons.Archive, "存储类型", StorageChoices, o.storageClass, actions.onStorage)
@@ -288,7 +287,7 @@ private fun <T> MenuRow(
     Box {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.DropdownList) { expanded = true }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {

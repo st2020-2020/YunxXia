@@ -16,9 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -99,7 +99,7 @@ internal fun TransferRow(
         Modifier
     }
     Row(
-        modifier.fillMaxWidth().then(rowClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().then(rowClick).padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DirectionCircle(task.direction)
@@ -118,7 +118,7 @@ internal fun TransferRow(
                 )
             }
             Text(
-                statusLine(task, now),
+                statusLine(task, now).replace(" · 还剩 ", "\n还剩 "),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (task.status == TransferStatus.Failed) MaterialTheme.colorScheme.error else muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,

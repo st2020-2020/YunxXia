@@ -119,11 +119,11 @@ internal data class UiErrorDto(
 internal fun UiError.toDto() = UiErrorDto(kind, title, message, code, requestId, retryable, suggestedPolicy)
 
 @Serializable
-internal data class FavoriteDto(val location: LocationDto, val label: String) {
-    fun toModel() = Favorite(location.toModel(), label)
+internal data class FavoriteDto(val location: LocationDto, val label: String, val fileKey: String? = null) {
+    fun toModel() = Favorite(location.toModel(), label, fileKey)
 }
 
-internal fun Favorite.toDto() = FavoriteDto(location.toDto(), label)
+internal fun Favorite.toDto() = FavoriteDto(location.toDto(), label, fileKey)
 
 @Serializable
 internal data class BucketSummaryDto(

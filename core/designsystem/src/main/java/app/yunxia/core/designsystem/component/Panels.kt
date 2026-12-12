@@ -40,18 +40,15 @@ fun EmptyState(
     action: YxAction? = null,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(32.dp),
+        modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
-        Box(
-            Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(32.dp)) }
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(34.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         Text(message, style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText, textAlign = TextAlign.Center)
         if (action != null) {
-            Button(onClick = action.onClick, modifier = Modifier.padding(top = 8.dp)) { Text(action.label) }
+            TextButton(onClick = action.onClick, modifier = Modifier.padding(top = 4.dp)) { Text(action.label) }
         }
     }
 }

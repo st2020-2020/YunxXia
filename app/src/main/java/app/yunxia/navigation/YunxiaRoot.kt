@@ -1,15 +1,13 @@
 package app.yunxia.navigation
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -50,7 +50,7 @@ import app.yunxia.feature.settings.SettingsScreen
 import app.yunxia.feature.transfer.TransfersScreen
 import app.yunxia.feature.upload.UploadSheet
 
-private data class Tab(val route: Any, val label: String, val icon: ImageVector)
+internal data class Tab(val route: Any, val label: String, val icon: ImageVector)
 
 @Composable
 fun YunxiaRoot(
@@ -104,40 +104,25 @@ fun YunxiaRoot(
         Tab(TransfersRoute, "传输", YunxiaIcons.Transfer),
         Tab(SettingsRoute, "设置", YunxiaIcons.Settings),
     )
-    val showBottomBar = destination.isTabScreen() && !chrome.bottomBarHidden
+    val showTabs = destination.isTabScreen() && !chrome.bottomBarHidden && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val config = LocalConfiguration.current
+    val rail = config.screenWidthDp > config.screenHeightDp && config.screenHeightDp < 540
+    val selected = tabs.indexOfFirst { destination.isInTab(it.route) }
+    val count = if (failedTransfers > 0) failedTransfers else activeTransfers
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        val selected = destination.isInTab(tab.route)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { nav.switchTab(tab.route) },
-                            label = { Text(tab.label) },
-                            icon = {
-                                val badge = if (tab.route == TransfersRoute) {
-                                    if (failedTransfers > 0) failedTransfers else activeTransfers
-                                } else 0
-                                if (badge > 0) {
-                                    BadgedBox(badge = { Badge { Text(badge.toString()) } }) {
-                                        Icon(tab.icon, contentDescription = null)
-                                    }
-                                } else {
-                                    Icon(tab.icon, contentDescription = null)
-                                }
-                            },
-                        )
-                    }
-                }
+            if (showTabs && !rail) {
+                GalleryNavigation(tabs, selected, count) { nav.switchTab(it.route) }
             }
         },
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Row(Modifier.padding(padding).consumeWindowInsets(padding)
+            .then(if (showTabs && rail) Modifier.navigationBarsPadding() else Modifier).imePadding()) {
+          if (showTabs && rail) GalleryRail(tabs, selected, count) { nav.switchTab(it.route) }
           CompositionLocalProvider(LocalOpenTransfers provides { nav.switchTab(TransfersRoute) }) {
-            NavHost(navController = nav, startDestination = startDestination) {
+            NavHost(navController = nav, startDestination = startDestination, modifier = Modifier.weight(1f)) {
                 composable<WelcomeRoute> {
                     WelcomeScreen(onAddAccount = { type ->
                         nav.navigate(AddAccountRoute(sts = type == CredentialType.Sts))
@@ -161,6 +146,9 @@ fun YunxiaRoot(
                 composable<BucketsRoute> {
                     BucketsScreen(
                         onOpenLocation = { nav.navigate(it.toRoute()) },
+                        onOpenPreview = { b, k -> nav.navigate(PreviewRoute(b.name, b.region, k)) },
+                        onShareLink = { b, k -> nav.navigate(ShareLinkRoute(b.name, b.region, k)) },
+                        onUpload = { uploadItems = emptyList(); uploadTarget = it },
                         onAddAccount = { nav.navigate(AddAccountRoute()) },
                         onManageAccounts = { nav.navigate(AccountsRoute) },
                     )

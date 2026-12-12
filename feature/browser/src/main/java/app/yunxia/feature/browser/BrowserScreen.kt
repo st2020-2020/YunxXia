@@ -14,8 +14,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.yunxia.core.data.Location
 import app.yunxia.core.data.LocalDataGraph
+import app.yunxia.core.data.Location
 import app.yunxia.core.designsystem.component.rememberCopier
 import app.yunxia.core.oss.BucketRef
 import kotlinx.coroutines.launch
@@ -34,9 +34,11 @@ internal fun BrowserRoute(
     onOpenPreview: (bucket: BucketRef, key: String) -> Unit,
     onShareLink: (bucket: BucketRef, key: String) -> Unit,
     onUpload: (Location) -> Unit,
+    home: StorageHome? = null,
+    accountId: String? = null,
 ) {
     val graph = LocalDataGraph.current
-    val vm: BrowserViewModel = viewModel(key = "browser:" + location.ossPath) {
+    val vm: BrowserViewModel = viewModel(key = "browser:$accountId:" + location.bucket.region + ":" + location.ossPath) {
         BrowserViewModel(location, graph.objects, graph.transfers, graph.settings, graph.buckets)
     }
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -111,6 +113,8 @@ internal fun BrowserRoute(
             onTargetPicked = vm::onTargetPicked,
             onDismissDialog = vm::dismissDialog,
             onToggleFavorite = vm::toggleFavorite,
+            onToggleFileFavorite = vm::toggleFileFavorite,
+            onOpenFavoriteFile = { onOpenPreview(location.bucket, it) },
             onPauseResume = vm::pauseOrResume,
             onOpenRamConsole = {
                 try {
@@ -122,5 +126,5 @@ internal fun BrowserRoute(
         )
     }
 
-    BrowserContent(state = state, actions = actions, thumbnails = thumbnails, snackbarHostState = snackbar)
+    BrowserContent(state = state, actions = actions, thumbnails = thumbnails, snackbarHostState = snackbar, home = home)
 }

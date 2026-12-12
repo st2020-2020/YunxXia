@@ -3,7 +3,6 @@ package app.yunxia.feature.onboarding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,9 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -56,24 +53,17 @@ internal fun WelcomeLayout(onAddAccessKey: () -> Unit, onAddSts: () -> Unit, onH
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            YunxiaBrandMark(size = 72.dp)
+            YunxiaBrandMark(Modifier.align(Alignment.CenterHorizontally), size = 248.dp)
             Text(
-                "把 OSS 装进口袋",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 8.dp),
+                "云匣", style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
             )
             Text(
-                "像用手机文件夹一样，浏览、上传、预览和分享你的阿里云 OSS 文件。",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "连接阿里云 OSS，浏览、上传和分享文件。",
+                style = MaterialTheme.typography.bodyLarge, color = YunxiaTheme.colors.mutedText,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                FeatureRow(YunxiaIcons.Folder, "像文件夹一样浏览", "Bucket、文件夹、缩略图，一指就到")
-                FeatureRow(YunxiaIcons.Upload, "上传和下载不怕断", "大文件分片传输，断网后自动续传")
-                FeatureRow(YunxiaIcons.Link, "预览和分享链接", "图片、视频、PDF 直接看，链接一键复制")
-            }
             SecurityNote(onHelp, Modifier.padding(top = 8.dp))
         }
         Column(
@@ -92,20 +82,6 @@ internal fun WelcomeLayout(onAddAccessKey: () -> Unit, onAddSts: () -> Unit, onH
 }
 
 @Composable
-private fun FeatureRow(icon: ImageVector, title: String, subtitle: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp)) }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
-        }
-    }
-}
-
-@Composable
 private fun SecurityNote(onHelp: () -> Unit, modifier: Modifier = Modifier) {
     val colors = YunxiaTheme.colors
     Row(
@@ -115,14 +91,14 @@ private fun SecurityNote(onHelp: () -> Unit, modifier: Modifier = Modifier) {
         Icon(YunxiaIcons.Shield, null, tint = colors.onSuccessContainer, modifier = Modifier.size(24.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "建议使用 RAM 子账号的 AccessKey，只授予需要的 Bucket 权限。密钥加密保存在本机，云匣没有自己的服务器，不会上传你的密钥。",
+                "密钥仅在本机加密保存。建议使用 RAM 子账号，只授权需要访问的 Bucket。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSuccessContainer,
             )
             Text(
                 "怎么创建子账号",
                 style = MaterialTheme.typography.labelLarge,
-                color = colors.onSuccessContainer,
+                color = MaterialTheme.colorScheme.primary,
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onHelp).padding(vertical = 14.dp),
             )

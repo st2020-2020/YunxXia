@@ -4,19 +4,22 @@ import androidx.compose.runtime.Composable
 import app.yunxia.core.data.Location
 import app.yunxia.core.oss.BucketRef
 
-/** Home tab: search bar with account switcher, favourite locations, buckets grouped by region. */
+/** Active bucket and its files, with a searchable switcher for spaces and accounts. */
 @Composable
 fun BucketsScreen(
     onOpenLocation: (Location) -> Unit,
+    onOpenPreview: (BucketRef, String) -> Unit,
+    onShareLink: (BucketRef, String) -> Unit,
+    onUpload: (Location) -> Unit,
     onAddAccount: () -> Unit,
     onManageAccounts: () -> Unit,
 ) {
-    BucketsRoute(onOpenLocation, onAddAccount, onManageAccounts)
+    BucketsRoute(onOpenLocation, onAddAccount, onManageAccounts, onOpenPreview, onShareLink, onUpload)
 }
 
 /**
  * One folder: breadcrumbs, type filter chips, sort, list/grid, multi-select, detail sheet,
- * rename / move / delete dialogs and the upload FAB.
+ * rename / move / delete dialogs and the add menu.
  */
 @Composable
 fun BrowserScreen(

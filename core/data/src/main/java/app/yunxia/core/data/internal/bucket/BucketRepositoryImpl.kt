@@ -14,12 +14,15 @@ import app.yunxia.core.data.internal.store.BucketSummaryDto
 import app.yunxia.core.data.internal.store.FavoriteDto
 import app.yunxia.core.data.internal.store.PrefsStore
 import app.yunxia.core.data.internal.store.toDto
+import app.yunxia.core.data.withFileFavorite
 import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.OssErrorKind
 import app.yunxia.core.oss.OssException
 import app.yunxia.core.oss.OssGateway
 import app.yunxia.core.oss.StorageClass
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +39,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /** Bucket ACLs per account, shared by the bucket list, file details, share links and upload links. */
 internal class AclCache {
@@ -179,11 +180,15 @@ internal class BucketRepositoryImpl(
     // ---------- favorites ----------
 
     override suspend fun addFavorite(location: Location, label: String) {
-        editFavorites { list -> list.filterNot { it.location == location } + Favorite(location, label.ifBlank { location.displayName }) }
+        editFavorites { list -> list.filterNot { it.fileKey == null && it.location == location } + Favorite(location, label.ifBlank { location.displayName }) }
+    }
+
+    override suspend fun setFileFavorite(bucket: BucketRef, key: String, enabled: Boolean) {
+        editFavorites { it.withFileFavorite(bucket, key, enabled) }
     }
 
     override suspend fun removeFavorite(location: Location) {
-        editFavorites { list -> list.filterNot { it.location == location } }
+        editFavorites { list -> list.filterNot { it.fileKey == null && it.location == location } }
     }
 
     private suspend fun editFavorites(transform: (List<Favorite>) -> List<Favorite>) {

@@ -59,7 +59,7 @@ import app.yunxia.core.oss.StorageClass
 
 @Composable
 internal fun BrowserOverlays(state: BrowserUiState, actions: BrowserActions, thumbnails: ThumbnailSource?) {
-    state.detail?.let { DetailSheet(it, if (state.showThumbnails) thumbnails else null, actions) }
+    state.detail?.let { DetailSheet(it, if (state.showThumbnails) thumbnails else null, actions, it.file.key in state.favoriteFiles) }
     when (val d = state.dialog) {
         null -> Unit
         BrowserDialog.NewFolder -> NameDialog(
@@ -265,7 +265,7 @@ private fun storageLabel(c: StorageClass): String = when (c) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, actions: BrowserActions) {
+internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, actions: BrowserActions, favorite: Boolean = false) {
     val file = detail.file
     val d = detail.details
     val copy = rememberCopier("oss")
@@ -297,6 +297,10 @@ internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, acti
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                ActionChip(if (favorite) "移出常用" else "加入常用", YunxiaIcons.Star) {
+                    actions.onCloseDetail()
+                    actions.onToggleFileFavorite(file.key)
+                }
                 ActionChip("重命名", YunxiaIcons.Edit) { actions.onShowRename(file) }
                 ActionChip("移动到", YunxiaIcons.FolderMove) { actions.onPick(true, listOf(file)) }
                 ActionChip("复制到", YunxiaIcons.Copy) { actions.onPick(false, listOf(file)) }

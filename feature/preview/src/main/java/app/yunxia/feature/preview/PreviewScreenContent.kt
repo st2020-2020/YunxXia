@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -40,24 +40,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.FileKind
 import app.yunxia.core.designsystem.component.ConfirmDialog
@@ -71,6 +69,7 @@ import app.yunxia.core.designsystem.format.formatBytes
 import app.yunxia.core.designsystem.format.formatShortDate
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.oss.Acl
+import kotlinx.coroutines.launch
 
 internal class PreviewCallbacks(
     val onBack: () -> Unit = {},
@@ -156,7 +155,8 @@ private fun BoxScope.ReadyContent(
     val canToggle = isImage || state.kind == PreviewKind.Video
     val showChrome = chromeVisible || !canToggle
     val density = LocalDensity.current
-    val topInset = 64.dp + with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    val statusHeight = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    var topInset by remember(statusHeight) { mutableStateOf(64.dp + statusHeight) }
     var bottomInset by remember { mutableStateOf(140.dp) }
     val scope = rememberCoroutineScope()
     val pagerState = if (isImage) rememberPagerState(initialPage = state.currentIndex) { state.images.size } else null
@@ -176,14 +176,14 @@ private fun BoxScope.ReadyContent(
         } else {
             listOfNotNull(formatBytes(file.size), file.lastModifiedMillis?.let { formatPreviewDate(it) }).joinToString(" · ")
         }
-        TopBar(file.name, subtitle, cb.onBack, cb.onInfo)
+        TopBar(file.name, subtitle, cb.onBack, cb.onInfo, Modifier.onSizeChanged { topInset = with(density) { it.height.toDp() } })
     }
     AnimatedVisibility(showChrome, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .onSizeChanged { bottomInset = with(density) { it.height.toDp() } }
-                .background(Brush.verticalGradient(listOf(Color.Transparent, PreviewColors.Scrim)))
+                .background(PreviewColors.Scrim)
                 .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
             if (isImage) {
@@ -319,7 +319,7 @@ private fun TopBar(title: String, subtitle: String?, onBack: () -> Unit, onInfo:
     Row(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(PreviewColors.Scrim, Color.Transparent)))
+            .background(PreviewColors.Scrim)
             .windowInsetsPadding(WindowInsets.statusBars)
             .heightIn(min = 64.dp)
             .padding(BarContentPadding),
@@ -330,7 +330,7 @@ private fun TopBar(title: String, subtitle: String?, onBack: () -> Unit, onInfo:
         }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(
-                title, color = PreviewColors.OnBackground, style = MaterialTheme.typography.titleSmall,
+                title, color = PreviewColors.OnBackground, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {

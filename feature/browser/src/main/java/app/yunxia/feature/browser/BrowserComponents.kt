@@ -9,14 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,11 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -52,10 +56,10 @@ import app.yunxia.core.data.TransferTask
 import app.yunxia.core.designsystem.component.BadgeTone
 import app.yunxia.core.designsystem.component.FileTileKind
 import app.yunxia.core.designsystem.component.FileTypeTile
+import app.yunxia.core.designsystem.component.MarkdownTile
 import app.yunxia.core.designsystem.component.StatusBadge
 import app.yunxia.core.designsystem.component.TransferProgressBar
 import app.yunxia.core.designsystem.format.formatBytes
-import app.yunxia.core.designsystem.format.formatShortDate
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 import app.yunxia.core.oss.StorageClass
@@ -112,6 +116,8 @@ internal fun FileThumb(
             contentScale = ContentScale.Crop,
             modifier = modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
         )
+    } else if (file.name.endsWith(".md", true) || file.name.endsWith(".markdown", true)) {
+        MarkdownTile(modifier, tileSize)
     } else {
         FileTypeTile(file.kind.toTile(), modifier, size = tileSize, cornerRadius = corner)
     }
@@ -140,6 +146,29 @@ private fun SelectMark(selected: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun Modifier.fileLine(): Modifier {
+    val line = YunxiaTheme.colors.divider
+    return drawBehind {
+        drawLine(line, Offset(80.dp.toPx(), size.height - .5f), Offset(size.width - 24.dp.toPx(), size.height - .5f))
+    }
+}
+
+@Composable
+private fun FolderMore(folder: FileItem.Folder, favorite: Boolean, onFavorite: () -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { open = true }) { Icon(YunxiaIcons.More, "更多操作：${folder.name}", Modifier.size(21.dp)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(if (favorite) "移出常用" else "加入常用") },
+                leadingIcon = { Icon(YunxiaIcons.Star, null) },
+                onClick = { open = false; onFavorite() },
+            )
+        }
+    }
+}
+
+@Composable
 internal fun FolderRow(
     folder: FileItem.Folder,
     selected: Boolean,
@@ -147,16 +176,18 @@ internal fun FolderRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    favorite: Boolean = false,
+    onFavorite: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 64.dp)
+        modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
             .semantics { this.selected = selected }
-            .clickable(onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .clickable(onClick = onClick).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        FileTypeTile(FileTileKind.Folder)
+        FileTypeTile(FileTileKind.Folder, size = 40.dp)
         Column(Modifier.weight(1f)) {
             Text(folder.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
@@ -164,6 +195,7 @@ internal fun FolderRow(
             }
         }
         if (selectionMode) SelectMark(selected, Modifier.padding(end = 12.dp))
+        else if (onFavorite != null) FolderMore(folder, favorite, onFavorite)
         else Icon(YunxiaIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(end = 4.dp).size(20.dp))
     }
 }
@@ -179,42 +211,37 @@ internal fun FileRow(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     parentPath: String? = null,
-    now: Long = System.currentTimeMillis(),
 ) {
+    val stackMeta = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.18f
     Row(
-        modifier.fillMaxWidth().heightIn(min = 72.dp)
+        modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
             .semantics { this.selected = selected }
-            .clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .clickable(onClick = onClick).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        FileThumb(file, thumbnails, thumbPx, Modifier.size(44.dp))
+        FileThumb(file, thumbnails, thumbPx, Modifier.size(40.dp), tileSize = 40.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = buildString {
-                append(formatBytes(file.size))
-                file.lastModifiedMillis?.let { append(" · ").append(formatShortDate(it, now)) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                StorageBadge(file.storageClass)
-            }
+            if (stackMeta) Text(formatBytes(file.size), style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText)
+            StorageBadge(file.storageClass)
             if (parentPath != null) {
                 Text(parentPath, style = YunxiaTheme.mono, color = YunxiaTheme.colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (!stackMeta) Text(formatBytes(file.size), style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText, maxLines = 1)
         if (selectionMode) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { SelectMark(selected) }
         } else {
             IconButton(onClick = onMore) {
-                Icon(YunxiaIcons.More, "更多操作：${file.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Icon(YunxiaIcons.More, "更多操作：${file.name}", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(21.dp))
             }
         }
     }
 }
 
-/** Grid tile: image thumbnail, or a type tile with the name. Selected tiles inset with rounded corners and a check. */
+/** Reserve a separate label and action line so controls never obscure a thumbnail. */
 @Composable
 internal fun GridCell(
     item: FileItem,
@@ -223,41 +250,42 @@ internal fun GridCell(
     selected: Boolean,
     selectionMode: Boolean,
     onClick: () -> Unit,
+    actions: BrowserActions,
+    favorite: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val inset by androidx.compose.animation.core.animateDpAsState(if (selected) 10.dp else 0.dp, label = "inset")
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (selected) .91f else 1f,
+        androidx.compose.animation.core.tween(260, easing = app.yunxia.core.designsystem.component.GalleryEase),
+    )
     Box(
-        modifier.fillMaxWidth().aspectRatio(1f)
-            .semantics { this.selected = selected }
-            .clickable(onClick = onClick),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (selected) MaterialTheme.colorScheme.surfaceContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .semantics { this.selected = selected }.clickable(onClick = onClick),
     ) {
-        Box(Modifier.fillMaxSize().padding(inset).clip(RoundedCornerShape(if (selected) 12.dp else 0.dp))) {
-            when (item) {
-                is FileItem.File -> if (item.kind == FileKind.Image && thumbnails != null) {
-                    FileThumb(item, thumbnails, thumbPx, Modifier.fillMaxSize(), corner = 0.dp)
-                } else {
-                    TileWithName(item.kind.toTile(), item.name)
+        Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.padding(top = 8.dp).size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                contentAlignment = Alignment.Center) {
+                when (item) {
+                    is FileItem.Folder -> FileTypeTile(FileTileKind.Folder, size = 50.dp)
+                    is FileItem.File -> FileThumb(item, thumbnails, thumbPx, Modifier.size(50.dp), tileSize = 50.dp)
                 }
-                is FileItem.Folder -> TileWithName(FileTileKind.Folder, item.name)
+            }
+            Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (item is FileItem.File) Text(formatBytes(item.size), style = MaterialTheme.typography.labelSmall,
+                maxLines = 1, color = YunxiaTheme.colors.mutedText)
+        }
+        if (selectionMode) SelectMark(selected, Modifier.align(Alignment.TopStart).padding(4.dp))
+        else {
+            val more = Modifier.align(Alignment.TopEnd).size(40.dp)
+            when (item) {
+                is FileItem.Folder -> FolderMore(item, favorite, { actions.onToggleFavorite(item.location) }, more)
+                is FileItem.File -> IconButton(onClick = { actions.onOpenDetail(item) }, modifier = more) {
+                    Icon(YunxiaIcons.More, "更多操作：${item.name}", Modifier.size(18.dp))
+                }
             }
         }
-        if (selectionMode) {
-            SelectMark(selected, Modifier.align(Alignment.TopStart).padding(8.dp))
-        }
-    }
-}
-
-@Composable
-private fun TileWithName(kind: FileTileKind, name: String) {
-    Box(Modifier.fillMaxSize()) {
-        FileTypeTile(kind, Modifier.fillMaxSize(), size = 88.dp, cornerRadius = 0.dp)
-        Text(
-            name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (kind == FileTileKind.Video) 1f else 0.9f),
-            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 6.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-        )
     }
 }
 
@@ -273,7 +301,7 @@ internal fun UploadRow(task: TransferTask, onPauseResume: () -> Unit, modifier: 
         else -> "${(fraction * 100).toInt()}% · ${formatBytes(task.doneBytes)} / ${formatBytes(task.totalBytes)}"
     }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

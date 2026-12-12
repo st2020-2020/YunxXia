@@ -83,7 +83,15 @@ data class Location(val bucket: BucketRef, val prefix: String = "") {
     val ossPath: String get() = "oss://${bucket.name}/$prefix"
 }
 
-data class Favorite(val location: Location, val label: String)
+/** For files [location] is the parent. Old folder shortcuts have no object key. */
+data class Favorite(val location: Location, val label: String, val fileKey: String? = null)
+
+internal fun List<Favorite>.withFileFavorite(bucket: BucketRef, key: String, enabled: Boolean): List<Favorite> {
+    val others = filterNot { it.location.bucket == bucket && it.fileKey == key }
+    if (!enabled) return others
+    val parent = Location(bucket, key.take(key.lastIndexOf('/') + 1))
+    return others + Favorite(parent, key.substringAfterLast('/'), key)
+}
 
 enum class FileKind { Folder, Image, Video, Audio, Pdf, Text, Archive, Other }
 

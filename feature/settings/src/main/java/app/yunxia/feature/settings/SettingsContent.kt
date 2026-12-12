@@ -12,15 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -40,6 +36,7 @@ import app.yunxia.core.data.LinkFormat
 import app.yunxia.core.data.ShareExpiry
 import app.yunxia.core.data.ThemeMode
 import app.yunxia.core.designsystem.component.AvatarInitial
+import app.yunxia.core.designsystem.component.GalleryHeader
 import app.yunxia.core.designsystem.component.KeyValueRow
 import app.yunxia.core.designsystem.component.SectionHeader
 import app.yunxia.core.designsystem.component.SettingsRow
@@ -83,10 +80,7 @@ internal fun SettingsContent(
     var dialog by remember { mutableStateOf<Dialog?>(null) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        TopAppBar(
-            title = { Text("设置") },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        )
+        GalleryHeader("设置", Modifier.statusBarsPadding())
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             AccountCard(state, onManageAccounts)
 
@@ -98,7 +92,7 @@ internal fun SettingsContent(
                 subtitle = biometricUnavailableReason ?: "打开云匣时需要验证身份",
                 checked = s.biometricLock && !bioUnavailable,
                 onCheckedChange = { v -> if (!bioUnavailable) onUpdate { it.copy(biometricLock = v) } },
-                modifier = Modifier.alpha(if (bioUnavailable) 0.5f else 1f),
+                enabled = !bioUnavailable,
             )
             SettingsRow(
                 YunxiaIcons.Lock, "离开后自动锁定", { dialog = Dialog.AutoLock },
@@ -159,7 +153,7 @@ internal fun SettingsContent(
                 SwitchRow(
                     icon = YunxiaIcons.Star,
                     title = "动态取色",
-                    subtitle = "跟随壁纸生成界面颜色",
+                    subtitle = "强调色跟随系统壁纸",
                     checked = s.dynamicColor,
                     onCheckedChange = { v -> onUpdate { it.copy(dynamicColor = v) } },
                 )
@@ -205,15 +199,14 @@ internal fun SettingsContent(
 private fun AccountCard(state: SettingsUiState, onManageAccounts: () -> Unit) {
     val current = state.currentAccount
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onManageAccounts).heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth()
+            .clickable(onClick = onManageAccounts).heightIn(min = 78.dp).padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         AvatarInitial(current?.displayName()?.take(1) ?: "?", current?.colorIndex ?: 0)
         Column(Modifier.weight(1f)) {
-            Text("账号管理", style = MaterialTheme.typography.bodyLarge)
+            Text("账号管理", style = MaterialTheme.typography.titleMedium)
             Text(
                 buildString {
                     append("${state.accountCount} 个账号")

@@ -74,7 +74,7 @@ internal fun AccountsContent(
         state.error?.let {
             InfoBanner(
                 YunxiaIcons.Warning, "${it.title}：${it.message}",
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), BadgeTone.Error, YxAction("知道了", onDismissError),
+                Modifier.padding(horizontal = 24.dp, vertical = 8.dp), BadgeTone.Error, YxAction("知道了", onDismissError),
             )
         }
         LazyColumn(Modifier.weight(1f).navigationBarsPadding()) {
@@ -90,7 +90,7 @@ internal fun AccountsContent(
             }
             item {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onAddAccount).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onAddAccount).padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -125,7 +125,7 @@ private fun AccountRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick).padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

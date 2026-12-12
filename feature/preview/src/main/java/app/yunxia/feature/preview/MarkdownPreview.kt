@@ -59,14 +59,10 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
-private val MdSurface = Color(0xFF171A21)
-private val MdSurfaceElevated = Color(0xFF1E222C)
-private val MdBorder = Color(0xFF2B3140)
-private val MdAccent = Color(0xFF60A5FA)
-private val MdQuoteBg = Color(0xFF161B26)
-private val MdInlineCodeBg = Color(0xFF232836)
-private val MdInlineCodeFg = Color(0xFFF5B7B1)
-private val MdCheckDone = Color(0xFF34D399)
+private val MdSurface @Composable get() = MaterialTheme.colorScheme.surface
+private val MdSurfaceElevated @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+private val MdBorder @Composable get() = MaterialTheme.colorScheme.outlineVariant
+private val MdAccent @Composable get() = MaterialTheme.colorScheme.primary
 
 @Composable
 internal fun MarkdownPane(
@@ -86,8 +82,8 @@ internal fun MarkdownPane(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 18.dp,
-                end = 18.dp,
+                start = 24.dp,
+                end = 24.dp,
                 top = topInset + 8.dp,
                 bottom = bottomInset + 16.dp,
             ),
@@ -145,7 +141,7 @@ private fun HeadingBlock(
     Column(Modifier.fillMaxWidth().padding(top = topPad)) {
         Text(
             text = buildInlineAnnotated(heading.inlines, uriHandler),
-            color = Color.White,
+            color = PreviewColors.OnBackground,
             fontSize = size.sp,
             lineHeight = (size * 1.35f).sp,
             fontWeight = FontWeight.SemiBold,
@@ -167,7 +163,7 @@ private fun QuoteBlock(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-            .background(MdQuoteBg)
+            .background(MdSurfaceElevated)
             .padding(vertical = 10.dp, horizontal = 12.dp),
     ) {
         Box(
@@ -182,7 +178,7 @@ private fun QuoteBlock(
             quote.lines.forEach { inlines ->
                 Text(
                     text = buildInlineAnnotated(inlines, uriHandler),
-                    color = Color(0xFFD0D5E2),
+                    color = PreviewColors.OnBackground,
                     fontSize = (14.5f * fontScale).sp,
                     lineHeight = (23f * fontScale).sp,
                 )
@@ -210,12 +206,12 @@ private fun ListItemBlock(
                         .padding(top = 4.dp)
                         .size(16.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(if (item.checked) MdCheckDone.copy(alpha = 0.2f) else Color.Transparent)
-                        .border(1.5.dp, if (item.checked) MdCheckDone else PreviewColors.Muted, RoundedCornerShape(4.dp)),
+                        .background(if (item.checked) MdAccent.copy(alpha = 0.2f) else Color.Transparent)
+                        .border(1.5.dp, if (item.checked) MdAccent else PreviewColors.Muted, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (item.checked) {
-                        Icon(YunxiaIcons.Check, contentDescription = "已完成", tint = MdCheckDone, modifier = Modifier.size(11.dp))
+                        Icon(YunxiaIcons.Check, contentDescription = "已完成", tint = MdAccent, modifier = Modifier.size(11.dp))
                     }
                 }
             }
@@ -321,7 +317,7 @@ private fun MarkdownTableBlock(
                 table.headers.forEach { cell ->
                     Text(
                         text = buildInlineAnnotated(cell, uriHandler),
-                        color = Color.White,
+                        color = PreviewColors.OnBackground,
                         fontSize = (13.5f * fontScale).sp,
                         lineHeight = (20f * fontScale).sp,
                         fontWeight = FontWeight.SemiBold,
@@ -331,7 +327,7 @@ private fun MarkdownTableBlock(
             }
             table.rows.forEachIndexed { idx, row ->
                 HorizontalDivider(thickness = 0.5.dp, color = MdBorder)
-                Row(Modifier.background(if (idx % 2 == 1) Color(0xFF14171E) else MdSurface)) {
+                Row(Modifier.background(if (idx % 2 == 1) MdSurfaceElevated else MdSurface)) {
                     row.forEach { cell ->
                         Text(
                             text = buildInlineAnnotated(cell, uriHandler),
@@ -383,47 +379,54 @@ private fun MarkdownImageBlock(block: MdBlock.Image, file: FileItem.File?, urls:
     }
 }
 
+@Composable
 private fun buildInlineAnnotated(
     inlines: List<MdInline>,
     uriHandler: androidx.compose.ui.platform.UriHandler,
-): AnnotatedString = buildAnnotatedString {
-    val linkStyle = TextLinkStyles(
-        style = SpanStyle(color = MdAccent, textDecoration = TextDecoration.Underline),
-    )
-    for (span in inlines) {
-        when (span) {
-            is MdInline.Text -> append(span.text)
-            is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(span.text) }
-            is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(span.text) }
-            is MdInline.BoldItalic -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, color = Color.White)) {
-                append(span.text)
-            }
-            is MdInline.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = PreviewColors.Muted)) {
-                append(span.text)
-            }
-            is MdInline.Code -> withStyle(
-                SpanStyle(
-                    fontFamily = FontFamily.Monospace,
-                    background = MdInlineCodeBg,
-                    color = MdInlineCodeFg,
-                ),
-            ) {
-                append(" ${span.code} ")
-            }
-            is MdInline.Link -> {
-                val safeUrl = span.url
-                withLink(
-                    LinkAnnotation.Url(
-                        url = safeUrl,
-                        styles = linkStyle,
-                        linkInteractionListener = {
-                            if (safeUrl.startsWith("http://") || safeUrl.startsWith("https://")) {
-                                runCatching { uriHandler.openUri(safeUrl) }
-                            }
-                        },
+): AnnotatedString {
+    val ink = PreviewColors.OnBackground
+    val mute = PreviewColors.Muted
+    val accent = MdAccent
+    val codeBg = MdSurfaceElevated
+    return buildAnnotatedString {
+        val linkStyle = TextLinkStyles(
+            style = SpanStyle(color = accent, textDecoration = TextDecoration.Underline),
+        )
+        for (span in inlines) {
+            when (span) {
+                is MdInline.Text -> append(span.text)
+                is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = ink)) { append(span.text) }
+                is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(span.text) }
+                is MdInline.BoldItalic -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, color = ink)) {
+                    append(span.text)
+                }
+                is MdInline.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = mute)) {
+                    append(span.text)
+                }
+                is MdInline.Code -> withStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        background = codeBg,
+                        color = ink,
                     ),
                 ) {
-                    append(span.label)
+                    append(" ${span.code} ")
+                }
+                is MdInline.Link -> {
+                    val safeUrl = span.url
+                    withLink(
+                        LinkAnnotation.Url(
+                            url = safeUrl,
+                            styles = linkStyle,
+                            linkInteractionListener = {
+                                if (safeUrl.startsWith("http://") || safeUrl.startsWith("https://")) {
+                                    runCatching { uriHandler.openUri(safeUrl) }
+                                }
+                            },
+                        ),
+                    ) {
+                        append(span.label)
+                    }
                 }
             }
         }
