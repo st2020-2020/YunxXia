@@ -23,6 +23,7 @@ SDK 已接受许可时，AGP 会自动下载缺少的 Platform 和 Build-Tools�
 ./gradlew :app:assembleDebug        # 调试包
 ./gradlew :app:assembleBeta         # 测试包，默认不混淆，有发布密钥时使用固定签名
 ./gradlew testDebugUnitTest         # 全部单元测试
+./gradlew :app:connectedDebugAndroidTest  # 在连接的测试设备上检查底栏与侧栏的连点和按压反馈
 ./gradlew :core:oss:testDebugUnitTest   # 单个模块的测试
 ./gradlew :app:installDebug         # 安装到已连接的设备
 ```

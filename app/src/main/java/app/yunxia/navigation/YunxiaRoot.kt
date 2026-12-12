@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -26,9 +25,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
-import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -40,7 +37,6 @@ import app.yunxia.core.data.LocalDataGraph
 import app.yunxia.core.data.Location
 import app.yunxia.core.data.TransferStatus
 import app.yunxia.core.designsystem.LocalAppChrome
-import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.oss.BucketRef
 import app.yunxia.feature.browser.BrowserScreen
 import app.yunxia.feature.browser.BucketsScreen
@@ -58,8 +54,6 @@ import app.yunxia.feature.transfer.TransfersScreen
 import app.yunxia.feature.upload.UploadDestination
 import app.yunxia.feature.upload.UploadSheet
 import app.yunxia.feature.upload.defaultUploadDestination
-
-internal data class Tab(val route: Any, val label: String, val icon: ImageVector)
 
 @Composable
 internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOwner) {
@@ -110,39 +104,36 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
     }
     LaunchedEffect(nav, upload.showTransfersFor) {
         if (accountId != null && upload.showTransfersFor == accountId) {
-            nav.switchTab(TransfersRoute)
+            nav.switchTab(Tab.Transfers)
             upload.showTransfersFor = null
         }
     }
 
-    val tabs = listOf(
-        Tab(BucketsRoute, "存储", YunxiaIcons.Bucket),
-        Tab(TransfersRoute, "传输", YunxiaIcons.Transfer),
-        Tab(SettingsRoute, "设置", YunxiaIcons.Settings),
-    )
-    val showTabs = destination.isTabScreen() && browser?.search != true && !chrome.bottomBarHidden && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val tabs = rememberTabNavigation(nav, backStack)
+    val selected = tabs.selected?.takeIf {
+        browser?.search != true && !chrome.bottomBarHidden && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    }
     val window = LocalWindowInfo.current.containerDpSize
     val rail = window.width > window.height && window.height < 540.dp
-    val selected = tabs.indexOfFirst { destination.isInTab(it.route) }
     val count = if (failedTransfers > 0) failedTransfers else activeTransfers
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (showTabs && !rail) {
-                GalleryNavigation(tabs, selected, count) { nav.switchTab(it.route) }
+            if (selected != null && !rail) {
+                GalleryNavigation(selected, count, tabs.select)
             }
         },
     ) { padding ->
         Row(
             Modifier.padding(padding).consumeWindowInsets(padding)
-                .then(if (showTabs && rail) Modifier.navigationBarsPadding() else Modifier).imePadding(),
+                .then(if (selected != null && rail) Modifier.navigationBarsPadding() else Modifier).imePadding(),
         ) {
-            if (showTabs && rail) GalleryRail(tabs, selected, count) { nav.switchTab(it.route) }
+            if (selected != null && rail) GalleryRail(selected, count, tabs.select)
             key(accountId) {
                 CompositionLocalProvider(
                     LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
-                    LocalOpenTransfers provides { nav.switchTab(TransfersRoute) },
+                    LocalOpenTransfers provides { nav.switchTab(Tab.Transfers) },
                 ) {
                     NavHost(navController = nav, startDestination = startDestination, modifier = Modifier.weight(1f)) {
                         composable<WelcomeRoute> {
@@ -162,7 +153,7 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                 },
                             )
                         }
-                        composable<BucketsRoute> {
+                        tabScreen<BucketsRoute> {
                             val showChooser = rememberSaveable { openSwitcher }
                             LaunchedEffect(Unit) { openSwitcher = false }
                             BucketsScreen(
@@ -178,7 +169,7 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                 onManageAccounts = { nav.navigate(AccountsRoute) },
                             )
                         }
-                        composable<BrowserRoute> { entry ->
+                        tabScreen<BrowserRoute> { entry ->
                             val route = entry.toRoute<BrowserRoute>()
                             BrowserScreen(
                                 location = route.location,
@@ -216,13 +207,13 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                 onBack = { nav.popBackStack() },
                             )
                         }
-                        composable<TransfersRoute> {
+                        tabScreen<TransfersRoute> {
                             TransfersScreen(
                                 onOpenLocation = { nav.navigate(it.toRoute()) },
                                 onUpload = { startUpload() },
                             )
                         }
-                        composable<SettingsRoute> {
+                        tabScreen<SettingsRoute> {
                             SettingsScreen(
                                 onManageAccounts = { nav.navigate(AccountsRoute) },
                                 shortcuts = SettingsShortcuts(
@@ -231,7 +222,7 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                     onSearch = { preferred?.let { nav.navigate(it.toRoute().copy(search = true)) } ?: chooseSpace() },
                                     onManageHistory = { nav.navigate(HistoryRoute) },
                                     onUpload = { startUpload() },
-                                    onTransfers = { nav.switchTab(TransfersRoute) },
+                                    onTransfers = { nav.switchTab(Tab.Transfers) },
                                     onShare = { preferred?.let { nav.navigate(it.toRoute().copy(pickingShare = true)) } ?: chooseSpace() },
                                 ),
                             )
@@ -284,30 +275,6 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                 },
             )
         }
-    }
-}
-
-private fun NavDestination?.isTabScreen(): Boolean = this != null && (
-    hasRoute(BucketsRoute::class) || hasRoute(BrowserRoute::class) ||
-        hasRoute(TransfersRoute::class) || hasRoute(SettingsRoute::class)
-    )
-
-private fun NavDestination?.isInTab(tab: Any): Boolean = when (tab) {
-    BucketsRoute -> this?.hasRoute(BucketsRoute::class) == true || this?.hasRoute(BrowserRoute::class) == true
-    TransfersRoute -> this?.hasRoute(TransfersRoute::class) == true
-    SettingsRoute -> this?.hasRoute(SettingsRoute::class) == true
-    else -> false
-}
-
-private fun NavHostController.switchTab(route: Any) {
-    if (currentDestination.isInTab(route)) return
-    // A "view location" action may have placed a directory above this tab. Do not save and
-    // immediately restore that directory when the user explicitly asks for its parent tab.
-    if (route != BucketsRoute && popBackStack(route, inclusive = false)) return
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
     }
 }
 

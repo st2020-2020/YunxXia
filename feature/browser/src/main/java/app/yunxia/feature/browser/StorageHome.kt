@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -80,7 +81,8 @@ internal fun SpaceHero(home: StorageHome, artHeight: Dp) {
     val dragState = rememberDraggableState { drag += it / density }
     val scale by animateFloatAsState(if (pressed || drag != 0f) .955f else 1f, tween(230, easing = GalleryEase))
     val x by animateFloatAsState(85f * tanh(drag / 104f), tween(if (drag == 0f) 340 else 55, easing = GalleryEase))
-    var arrived by remember { mutableStateOf(false) }
+    // Restoring the storage tab should show the artwork on the first frame.
+    var arrived by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { arrived = true }
     val reveal by animateFloatAsState(if (arrived) 1f else 0f, tween(360, easing = GalleryEase))
     Column(

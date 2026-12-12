@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+## [0.4.1-beta] - 2026-12-12
+
+- 底部导航和横屏侧栏使用同一颗液态玻璃滑块。按下时轻微收缩，滑动时拉伸，松开后平滑归位。
+- 修复快速连点时多个标签同时出现灰色底纹的问题。中途反向点击会立即转向最后一次选择。
+- 缩短「存储」「传输」「设置」之间的页面过渡，消除文字叠影。切回存储时不再重复播放首页图案的入场动画。
+- 可直接覆盖安装本仓库发布的 0.4.0-beta，无需卸载。
+
 ## [0.4.0-beta] - 2026-12-12
 
 本次合并发布原定 v0.3.1 的体验修复和 v0.4.0 的新功能。
@@ -65,7 +72,8 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.0-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.1-beta...HEAD
+[0.4.1-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.0-beta...v0.4.1-beta
 [0.4.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.3.0-beta...v0.4.0-beta
 [0.3.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.2.0-beta...v0.3.0-beta
 [0.2.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.1.1-beta...v0.2.0-beta

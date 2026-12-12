@@ -15,7 +15,7 @@
 </div>
 
 > [!NOTE]
-> 当前为 **[0.4.0-beta](https://github.com/st2020-2020/YunxXia/releases/tag/v0.4.0-beta)**，包含 v0.3.1 计划中的修复。真机与真实 OSS 账号验证仍在继续。
+> 当前为 **[0.4.1-beta](https://github.com/st2020-2020/YunxXia/releases/tag/v0.4.1-beta)**，优化了主导航的切换动效，修复了快速连点时的选中残影。真机与真实 OSS 账号验证仍在继续。
 > 欢迎试用并[提交问题](https://github.com/st2020-2020/YunxXia/issues)。
 
 ## 为什么做云匣
@@ -56,9 +56,9 @@
 
 ## 下载安装
 
-需要 Android 8.0 或更高版本。请下载 [yunxia-0.4.0-beta.apk](https://github.com/st2020-2020/YunxXia/releases/download/v0.4.0-beta/yunxia-0.4.0-beta.apk)，在手机上打开安装。其他版本见 [Releases](https://github.com/st2020-2020/YunxXia/releases)。
+需要 Android 8.0 或更高版本。请下载 [yunxia-0.4.1-beta.apk](https://github.com/st2020-2020/YunxXia/releases/download/v0.4.1-beta/yunxia-0.4.1-beta.apk)，在手机上打开安装。其他版本见 [Releases](https://github.com/st2020-2020/YunxXia/releases)。
 
-- 已安装本仓库发布的 0.2.0-beta 或 0.3.0-beta 时，直接安装新 APK 即可。CI 使用相同的签名证书和更高的版本号。账号、收藏、传输记录和偏好设置保留。
+- 已安装本仓库发布的 0.2.0-beta、0.3.0-beta 或 0.4.0-beta 时，直接安装新 APK 即可。CI 使用相同的签名证书和更高的版本号。账号、收藏、传输记录和偏好设置保留。
 - 旧版的上次上传目录没有账号标识，本次升级会清除这个字段。首次上传请核对目录，后续按账号记忆。
 - 更早的测试包或自行构建的 APK 可能使用其他签名。遇到签名冲突时先确认账号凭证可重新取得，并处理完传输任务。卸载会清除本机账号和记录。
 
