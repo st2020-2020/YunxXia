@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -81,6 +82,11 @@ internal fun SkyHeader(
             .skyLight(scheme.surface, artHeight, amount)
             .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
             .pointerInput(home.index, count) {
+                if (count == 1) {
+                    // Leave horizontal motion to the page when there is no other space to switch to.
+                    detectVerticalDragGestures { _, dy -> scroll(dy) }
+                    return@pointerInput
+                }
                 val velocity = VelocityTracker()
                 var horizontal: Boolean? = null
                 detectDragGestures(
@@ -98,10 +104,8 @@ internal fun SkyHeader(
                 ) { change, delta ->
                     if (horizontal == null) horizontal = abs(delta.x) > abs(delta.y)
                     if (horizontal == true) {
-                        if (count > 1) {
-                            velocity.addPosition(change.uptimeMillis, change.position)
-                            drag += delta.x / density
-                        }
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                        drag += delta.x / density
                     } else scroll(delta.y)
                 }
             },

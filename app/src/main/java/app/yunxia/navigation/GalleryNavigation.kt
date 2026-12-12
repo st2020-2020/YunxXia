@@ -1,11 +1,8 @@
 package app.yunxia.navigation
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -25,7 +22,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.yunxia.core.designsystem.component.GalleryEase
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import kotlin.math.abs
 
@@ -49,19 +45,15 @@ internal fun GalleryRail(selected: Tab, count: Int, onSelect: (Tab) -> Unit) {
 
 @Composable
 private fun BoxScope.RailItems(selected: Tab, count: Int, onSelect: (Tab) -> Unit) {
-    val sources = remember { Tab.entries.map { MutableInteractionSource() } }
-    val pressed = sources.map { it.collectIsPressedAsState().value }
-    val lens = rememberTabLens(selected, pressed.indexOfFirst { it })
+    val lens = rememberDockMotion(selected)
     LiquidTabIndicator(lens)
-
-    @Composable
-    fun item(tab: Tab, modifier: Modifier) {
-        GalleryDestination(
-            tab, tab == selected, count, sources[tab.ordinal], pressed[tab.ordinal], lens, modifier, onSelect,
-        )
-    }
     Column(Modifier.selectableGroup()) {
-        Tab.entries.forEach { item(it, Modifier.fillMaxWidth()) }
+        Tab.entries.forEach { tab ->
+            GalleryDestination(tab, tab == selected, count, lens, Modifier.fillMaxWidth()) {
+                lens.onClick(tab.ordinal)
+                onSelect(tab)
+            }
+        }
     }
 }
 
@@ -70,28 +62,24 @@ private fun GalleryDestination(
     tab: Tab,
     active: Boolean,
     count: Int,
-    source: MutableInteractionSource,
-    pressed: Boolean,
-    lens: TabLens,
+    lens: DockMotion,
     modifier: Modifier,
-    onSelect: (Tab) -> Unit,
+    onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tint = if (active) scheme.primary else scheme.onSurface
     // A per-tab ripple can outlive the selection and look like a second indicator.
+    val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) .9f else 1f, tween(if (pressed) 80 else 150, easing = GalleryEase), label = "Tab press",
-    )
     val icon = Modifier.size(24.dp).graphicsLayer {
         // Magnification follows the lens. Only the selected tab gets the accent and selected semantics.
         val coverage = (1f - 2f * abs(lens.center - tab.ordinal)).coerceAtLeast(0f)
-        scaleX = scale * (1f + .075f * coverage)
+        scaleX = 1f + .075f * coverage
         scaleY = scaleX
     }
     Column(
         modifier.heightIn(min = 55.dp)
-            .selectable(active, interactionSource = source, indication = null, role = Role.Tab) { onSelect(tab) }
+            .selectable(active, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),

@@ -68,7 +68,7 @@ class GalleryNavigationTest {
     }
 
     @Test
-    fun dragPreviewsUntilUpAndCancelDoesNotNavigate() {
+    fun dockDragWaitsForReleaseAndCancelDoesNotNavigate() {
         val selections = mutableListOf<Tab>()
         compose.setContent {
             YunxiaTheme {
@@ -111,20 +111,24 @@ class GalleryNavigationTest {
     @Test
     fun glassStretchesAndRetargetsWithinTheTrack() {
         var selected by mutableStateOf(Tab.Storage)
-        lateinit var lens: TabLens
-        compose.setContent { lens = rememberTabLens(selected, pressedIndex = -1) }
+        lateinit var lens: DockMotion
+        compose.setContent { lens = rememberDockMotion(selected) }
+        fun click(tab: Tab) = compose.runOnIdle {
+            lens.onClick(tab.ordinal)
+            selected = tab
+        }
         compose.mainClock.autoAdvance = false
-        compose.runOnIdle { selected = Tab.Settings }
+        click(Tab.Settings)
         compose.mainClock.advanceTimeBy(80)
         assertTrue(lens.stretch > 0f)
-        compose.runOnIdle { selected = Tab.Storage }
+        click(Tab.Storage)
         var reversed = false
         repeat(26) {
             compose.mainClock.advanceTimeByFrame()
             val halfStretch = abs(lens.stretch) / 2
             assertTrue(lens.center - halfStretch >= -.001f)
             assertTrue(lens.center + halfStretch <= Tab.entries.lastIndex + .001f)
-            assertTrue(lens.opacity > 0f)
+            assertTrue(lens.frame().halfWidth >= 46.08f)
             if (lens.stretch < 0f) reversed = true
         }
         assertTrue(reversed)
@@ -214,7 +218,7 @@ class GalleryNavigationTest {
         }
     }
 
-    // On the dock, selection stays on the marker even as the decorative lens moves.
+    // The marker always belongs to the selected destination.
     private fun SemanticsNodeInteraction.markerPixel(rail: Boolean) = captureToImage().toPixelMap().let {
         if (rail) it[it.width / 5, it.height / 2] else it[it.width / 2, (it.height * .82f).toInt()]
     }

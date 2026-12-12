@@ -2,7 +2,6 @@ package app.yunxia.navigation
 
 import android.app.ActivityManager
 import android.content.Context
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -33,7 +31,6 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,32 +57,18 @@ internal fun GalleryNavigation(selected: Tab, transferCount: Int, onSelect: (Tab
             val scene = remember(widthPx, density, dark, rtl) {
                 with(density) { DockScene(widthPx, layer.roundToPx(), tray.toPx(), dark, rtl) }
             }
-            var pointer by remember(scene) { mutableStateOf<Float?>(null) }
+            val motion = rememberDockMotion(selected, scene)
             val select by rememberUpdatedState(onSelect)
-            GlassLayer(scene, selected, pointer, Modifier.fillMaxWidth().height(layer))
+            GlassLayer(scene, motion, Modifier.fillMaxWidth().height(layer))
             Row(
                 Modifier.size(tray, height).selectableGroup()
-                    .pointerInput(scene) {
-                        trackFinger(rtl, { pointer = it }) { select(it) }
-                    }
-                    .pointerInput(scene) {
-                        // A mouse or a hovering stylus can move the glass without changing pages.
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull() ?: continue
-                                if (change.pressed || change.type == PointerType.Touch) continue
-                                when (event.type) {
-                                    PointerEventType.Exit -> pointer = null
-                                    PointerEventType.Enter, PointerEventType.Move ->
-                                        pointer = pointerPosition(change.fraction(size.width, rtl))
-                                }
-                            }
-                        }
-                    },
+                    .pointerInput(scene) { trackFinger(rtl) { select(it) } },
             ) {
                 Tab.entries.forEach { tab ->
-                    DockTarget(tab, tab == selected, transferCount, Modifier.weight(1f)) { select(tab) }
+                    DockTarget(tab, tab == selected, transferCount, Modifier.weight(1f)) {
+                        motion.onClick(tab.ordinal)
+                        select(tab)
+                    }
                 }
             }
         }
@@ -97,36 +80,29 @@ private fun PointerInputChange.fraction(width: Int, rtl: Boolean): Float =
 
 private suspend fun PointerInputScope.trackFinger(
     rtl: Boolean,
-    preview: (Float?) -> Unit,
     select: (Tab) -> Unit,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val slop = viewConfiguration.touchSlop
         var dragging = false
-        preview(pointerPosition(down.fraction(size.width, rtl)))
-        try {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
-                val delta = change.position - down.position
-                if (change.isConsumed || change.position.y !in -slop..(size.height + slop)) break
-                if (!dragging && abs(delta.y) > slop && abs(delta.y) > abs(delta.x)) break
-                if (abs(delta.x) > slop) dragging = true
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
+            val delta = change.position - down.position
+            if (change.isConsumed || change.position.y !in -slop..(size.height + slop)) break
+            if (!dragging && abs(delta.y) > slop && abs(delta.y) > abs(delta.x)) break
+            if (abs(delta.x) > slop) dragging = true
+            if (!change.pressed) {
+                // Plain taps stay with selectable, preserving keyboard and TalkBack activation.
                 val fraction = change.fraction(size.width, rtl)
-                if (!change.pressed) {
-                    // Plain taps stay with selectable, preserving keyboard and TalkBack activation.
-                    if (dragging && change.changedToUp() && fraction in 0f..1f) {
-                        change.consume()
-                        select(Tab.entries[nearestSlot(fraction, Tab.entries.size)])
-                    }
-                    break
+                if (dragging && change.changedToUp() && fraction in 0f..1f) {
+                    change.consume()
+                    select(Tab.entries[nearestSlot(fraction, Tab.entries.size)])
                 }
-                if (dragging) change.consume()
-                preview(pointerPosition(fraction))
+                break
             }
-        } finally {
-            preview(null)
+            if (dragging) change.consume()
         }
     }
 }
@@ -143,7 +119,6 @@ private fun DockTarget(tab: Tab, active: Boolean, count: Int, modifier: Modifier
                 contentDescription = tab.label
                 if (badge) stateDescription = "${count} 项传输待处理"
             }.drawBehind {
-                // The marker always belongs to the live page, even while the lens is on patrol.
                 if (active) drawCircle(accent, 2.dp.toPx(), Offset(center.x, size.height * .82f))
                 if (focused) drawCircle(accent, size.height * .43f, style = Stroke(1.5.dp.toPx()))
             },
@@ -159,54 +134,34 @@ private fun DockTarget(tab: Tab, active: Boolean, count: Int, modifier: Modifier
 }
 
 @Composable
-private fun GlassLayer(scene: DockScene, selected: Tab, pointer: Float?, modifier: Modifier) {
+private fun GlassLayer(scene: DockScene, motion: DockMotion, modifier: Modifier) {
     val context = LocalContext.current
     var available by remember {
         val service = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         mutableStateOf(service.deviceConfigurationInfo.reqGlEsVersion >= 0x30000)
     }
-    val durationScale by produceState(1f) {
-        val scale = coroutineContext[MotionDurationScale]
-        snapshotFlow { scale?.scaleFactor ?: 1f }.collect { value = it }
-    }
-    val input = DockInput(scene, selected.ordinal, pointer, durationScale)
     Box(modifier) {
         // The unwarped texture is visible during EGL startup. A missing/failed driver keeps a working dock.
         if (available) {
             Canvas(Modifier.matchParentSize()) { drawImage(scene.image) }
             AndroidView(
                 factory = { DockTexture(it).apply { fallback = { available = false } } },
-                update = { it.bind(input) },
+                update = { it.bind(DockInput(scene, motion.frame())) },
                 modifier = Modifier.matchParentSize(),
             )
         } else {
-            CanvasDock(input, Modifier.matchParentSize())
+            CanvasDock(scene, motion, Modifier.matchParentSize())
         }
     }
 }
 
 /** A missing EGL driver only changes the optics. Hit targets, timing and navigation stay identical. */
 @Composable
-private fun CanvasDock(input: DockInput, modifier: Modifier) {
-    val scene = input.scene
-    val latest by rememberUpdatedState(input)
-    val running = input.durationScale > 0f && LocalWindowInfo.current.isWindowFocused
-    var frame by remember(scene) { mutableStateOf(input.stillLens()) }
-    LaunchedEffect(scene, running) {
-        if (!running) return@LaunchedEffect
-        val motion = DockMotion(Tab.entries.size, input.selected)
-        var last = 0L
-        while (true) {
-            withInfiniteAnimationFrameNanos { now ->
-                frame = latest.frame(motion, now, last)
-                last = now
-            }
-        }
-    }
+private fun CanvasDock(scene: DockScene, motion: DockMotion, modifier: Modifier) {
     val path = remember { Path() }
     Canvas(modifier) {
         drawImage(scene.image)
-        val lens = if (running) frame else input.stillLens()
+        val lens = motion.frame()
         val c = Offset(scene.lensX(lens.position), center.y)
         val w = lens.halfWidth * scene.scale
         val h = lens.halfHeight * scene.scale

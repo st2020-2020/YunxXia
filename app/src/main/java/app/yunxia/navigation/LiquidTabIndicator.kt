@@ -1,7 +1,5 @@
 package app.yunxia.navigation
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -12,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -22,41 +18,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
-import app.yunxia.core.designsystem.component.GalleryEase
 import kotlin.math.abs
-
-/** Positions are in tab units so resizing the window never leaves the lens between slots. */
-@Stable
-internal class TabLens(
-    private val selected: Float,
-    private val front: State<Float>,
-    private val back: State<Float>,
-    private val pressure: State<Float>,
-) {
-    val center get() = (front.value + back.value) * .5f
-    val stretch get() = (front.value - back.value).coerceIn(-.30f, .30f)
-    val press get() = pressure.value
-    // Soften the departing rim without blinking the lens off on a long jump or reversal.
-    val opacity get() = (1f - .66f * abs(center - selected).coerceAtMost(1f) + 1.5f * abs(stretch)).coerceAtMost(1f)
-}
-
-@Composable
-internal fun rememberTabLens(selected: Tab, pressedIndex: Int): TabLens {
-    // Both ends retarget in place, including when a tap reverses a slide in flight.
-    val pressed = pressedIndex >= 0
-    val pull = if (pressed) (pressedIndex - selected.ordinal).coerceIn(-1, 1) * .06f else 0f
-    val target = selected.ordinal + pull
-    val front = animateFloatAsState(target, tween(195, easing = GalleryEase), label = "Lens front")
-    val back = animateFloatAsState(target, tween(335, easing = GalleryEase), label = "Lens tail")
-    val pressure = animateFloatAsState(
-        if (pressed) 1f else 0f, tween(if (pressed) 90 else 185, easing = GalleryEase), label = "Lens pressure",
-    )
-    return remember(selected) { TabLens(selected.ordinal.toFloat(), front, back, pressure) }
-}
 
 /** One clipped layer for the entire group. All frame-by-frame reads stay in graphicsLayer. */
 @Composable
-internal fun BoxScope.LiquidTabIndicator(lens: TabLens) {
+internal fun BoxScope.LiquidTabIndicator(lens: DockMotion) {
     val surface = MaterialTheme.colorScheme.surface
     val ink = MaterialTheme.colorScheme.onSurface
     val dark = surface.luminance() < .5f
@@ -92,11 +58,8 @@ internal fun BoxScope.LiquidTabIndicator(lens: TabLens) {
             Modifier.fillMaxWidth().fillMaxHeight(fraction)
                 .graphicsLayer {
                     val stretch = abs(lens.stretch)
-                    val length = 1f + stretch - .035f * lens.press
-                    val thickness = 1f - .31f * stretch - .065f * lens.press
-                    alpha = lens.opacity
-                    scaleX = thickness
-                    scaleY = length
+                    scaleX = 1f - .31f * stretch
+                    scaleY = 1f + stretch
                     translationY = size.height * lens.center
                     shape = CircleShape
                     clip = true
@@ -107,7 +70,7 @@ internal fun BoxScope.LiquidTabIndicator(lens: TabLens) {
                 Modifier.fillMaxSize().graphicsLayer {
                     val shift = lens.stretch * 1.5f
                     translationY = size.height * shift
-                    alpha = (.04f + abs(shift) + .12f * lens.press) * if (dark) .22f else 1f
+                    alpha = (.04f + abs(shift)) * if (dark) .22f else 1f
                 }.background(reflection),
             )
         }

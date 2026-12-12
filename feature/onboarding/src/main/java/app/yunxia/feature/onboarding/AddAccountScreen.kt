@@ -205,8 +205,7 @@ internal fun AddAccountContent(state: AddAccountUiState, actions: AddAccountActi
                 if (!compact) {
                     YunxiaBrandMark(
                         Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp),
-                        size = if (notice != null) 132.dp else 182.dp,
-                        layers = if (form.manualOnly) 2 else 3,
+                        size = 64.dp,
                     )
                 }
                 Text("选择访问范围", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp))

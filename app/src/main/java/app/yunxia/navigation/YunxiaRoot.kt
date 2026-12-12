@@ -135,7 +135,11 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                     LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
                     LocalOpenTransfers provides { nav.switchTab(Tab.Transfers) },
                 ) {
-                    NavHost(navController = nav, startDestination = startDestination, modifier = Modifier.weight(1f)) {
+                    val swipeTab = selected?.takeUnless { browser?.pickingShare == true }
+                    NavHost(
+                        navController = nav, startDestination = startDestination,
+                        modifier = Modifier.weight(1f).tabSwipes(swipeTab, tabs.select),
+                    ) {
                         composable<WelcomeRoute> {
                             WelcomeScreen(onAddAccount = { type ->
                                 nav.navigate(AddAccountRoute(sts = type == CredentialType.Sts))

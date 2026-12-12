@@ -101,8 +101,8 @@ internal fun TransfersContent(
                         }
                     }
                     items(groups, key = { it.id }) { group ->
-                        if (group.active.isNotEmpty() || group.partial) TransferRow(group, now, actions)
-                        else DismissibleTransferRow(group, now, actions)
+                        // A horizontal swipe changes tabs. Removal stays an explicit action in transfer details.
+                        TransferRow(group, now, actions)
                     }
                 }
             }

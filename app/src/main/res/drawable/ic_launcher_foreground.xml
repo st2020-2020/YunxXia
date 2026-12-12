@@ -1,54 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 方案 C · 云霞层匣: Three cascading translucent glass folder-vault layers inside safe zone 21..87. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- Layer 1: Backmost translucent glass sheet (37..71, 30..52, r=6) -->
-    <path
-        android:fillColor="#47FFFFFF"
-        android:pathData="M43,30 H65 A6,6 0 0 1 71,36 V46 A6,6 0 0 1 65,52 H43 A6,6 0 0 1 37,46 V36 A6,6 0 0 1 43,30 Z" />
-
-    <!-- Layer 2: Middle frosted sheet (32.5..75.5, 36..62, r=7.5) -->
-    <path
-        android:fillColor="#85FFFFFF"
-        android:pathData="M40,36 H68 A7.5,7.5 0 0 1 75.5,43.5 V54.5 A7.5,7.5 0 0 1 68,62 H40 A7.5,7.5 0 0 1 32.5,54.5 V43.5 A7.5,7.5 0 0 1 40,36 Z" />
-
-    <!-- Soft ambient shadow beneath front vault card -->
-    <path
-        android:fillColor="#381E1B4B"
-        android:pathData="M38,45 H70 A10,10 0 0 1 80,55 V68 A10,10 0 0 1 70,78 H38 A10,10 0 0 1 28,68 V55 A10,10 0 0 1 38,45 Z" />
-
-    <!-- Layer 3: Front precision folder-vault card with refined top tab -->
-    <path android:pathData="M36,42 H47.5 C49.5,42 50.8,43.2 52.2,44.8 L53.6,46.4 C54.5,47.4 55.8,48 57.2,48 H72 A8,8 0 0 1 80,56 V68 A10,10 0 0 1 70,78 H38 A10,10 0 0 1 28,68 V50 A8,8 0 0 1 36,42 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="30"
-                android:startY="42"
-                android:endX="78"
-                android:endY="78">
-                <item android:offset="0.0" android:color="#F5FFFFFF" />
-                <item android:offset="1.0" android:color="#DBFFF1E6" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Minimalist luminous bar accent on vault front (44..64, 61..65.2, r=2.1) -->
-    <path android:pathData="M46.1,61 H61.9 A2.1,2.1 0 0 1 61.9,65.2 H46.1 A2.1,2.1 0 0 1 46.1,61 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="44"
-                android:startY="63.1"
-                android:endX="64"
-                android:endY="63.1">
-                <item android:offset="0.0" android:color="#E66366F1" />
-                <item android:offset="1.0" android:color="#E6EC4899" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <!-- The 100-unit artwork is centered on the 72dp launcher viewport, with 7.6% optical padding. -->
+    <group
+        android:pivotX="50"
+        android:pivotY="50"
+        android:translateX="4"
+        android:translateY="4"
+        android:scaleX="0.66528"
+        android:scaleY="0.66528">
+        <path android:fillColor="@color/yunxia_sky" android:pathData="@string/yunxia_arch_path" />
+        <path android:fillColor="@color/yunxia_scroll" android:pathData="@string/yunxia_scroll_path" />
+    </group>
 </vector>

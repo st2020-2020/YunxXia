@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.4.3-beta] - 2026-12-12
+
+- 换上「云卷」图标。拱窗与纸卷之间留出一朵云，桌面、启动页、欢迎页、账号页和锁屏统一使用这枚标志，支持 Android 单色主题图标。
+- 底栏取消自动巡游。只有点选其他页面时，玻璃透镜才会滑动。连续点按时从当前位置转向最后一次选择。
+- 在主界面左右滑动切换存储、传输和设置。滑回存储可继续浏览原目录。多个空间时，在首页顶部云景或空间名上横滑仍可切换空间。
+- 在传输记录上横滑只切换页面。要移除单条记录，点开详情并选择「移除记录」。
+- 短横屏下欢迎页改为左右分栏，窄屏和大字号下为账号入口留出更多空间。
+- 可直接覆盖安装本仓库发布的 0.4.2-beta，无需卸载。
+
 ## [0.4.2-beta] - 2026-12-12
 
 - 存储首页换成晴空浮云。空间名、用量、搜索和添加集中在顶部，上滑收起云景后仍可切换空间、搜索和上传。
@@ -80,7 +89,8 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.2-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.3-beta...HEAD
+[0.4.3-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.2-beta...v0.4.3-beta
 [0.4.2-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.1-beta...v0.4.2-beta
 [0.4.1-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.0-beta...v0.4.1-beta
 [0.4.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.3.0-beta...v0.4.0-beta

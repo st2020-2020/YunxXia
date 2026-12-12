@@ -7,7 +7,7 @@
     </style>
     <style name="Theme.Yunxia.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/yx_surface_dark</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_monochrome</item>
         <item name="postSplashScreenTheme">@style/Theme.Yunxia</item>
     </style>
 </resources>

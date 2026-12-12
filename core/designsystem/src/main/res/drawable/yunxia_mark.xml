@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group android:translateX="-14" android:translateY="-14">
+        <path android:fillColor="@color/yunxia_sky" android:pathData="@string/yunxia_arch_path" />
+        <path android:fillColor="@color/yunxia_scroll" android:pathData="@string/yunxia_scroll_path" />
+    </group>
+</vector>

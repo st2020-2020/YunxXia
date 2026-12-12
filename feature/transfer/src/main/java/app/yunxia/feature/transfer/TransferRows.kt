@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,18 +17,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -152,26 +146,5 @@ internal fun GroupProgress(group: TransferGroup, modifier: Modifier = Modifier) 
                 color = if (group.paused || group.waitingForWifi || group.offline) muted else MaterialTheme.colorScheme.primary,
             )
         }
-    }
-}
-
-@Composable
-internal fun DismissibleTransferRow(group: TransferGroup, now: Long, actions: TransfersActions) {
-    val state = rememberSwipeToDismissBoxState()
-    SwipeToDismissBox(
-        state = state,
-        onDismiss = { actions.onRemove(group) },
-        backgroundContent = {
-            val swiping = state.dismissDirection != SwipeToDismissBoxValue.Settled
-            Box(
-                Modifier.fillMaxSize().background(if (swiping) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
-            ) {
-                if (swiping) Icon(YunxiaIcons.Trash, "移除记录")
-            }
-        },
-    ) {
-        Surface(color = MaterialTheme.colorScheme.background) { TransferRow(group, now, actions) }
     }
 }
