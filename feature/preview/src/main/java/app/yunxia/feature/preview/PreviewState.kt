@@ -4,6 +4,7 @@ import app.yunxia.core.data.FileDetails
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.ReadingProgress
 import app.yunxia.core.data.UiError
+import app.yunxia.feature.preview.xlsx.Workbook
 
 internal enum class PreviewPhase { Loading, Ready, Failed }
 
@@ -22,7 +23,8 @@ internal sealed interface ContentState {
         val prettyJsonLines: List<String>? = null,
         val csv: CsvData? = null,
     ) : ContentState
-    data class PdfDownloading(val doneBytes: Long, val totalBytes: Long) : ContentState
+    data class WorkbookReady(val book: Workbook) : ContentState
+    data class DocumentDownloading(val doneBytes: Long, val totalBytes: Long) : ContentState
     data class PdfReady(val path: String) : ContentState
     data class Failed(val error: UiError) : ContentState
 }

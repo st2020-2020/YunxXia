@@ -20,6 +20,7 @@ object FileKinds {
             ext in video -> FileKind.Video
             ext in audio -> FileKind.Audio
             ext == "pdf" -> FileKind.Pdf
+            ext == "xlsx" -> FileKind.Spreadsheet
             ext in text -> FileKind.Text
             ext in archive -> FileKind.Archive
             else -> FileKind.Other

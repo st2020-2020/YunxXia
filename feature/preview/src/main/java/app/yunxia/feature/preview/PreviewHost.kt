@@ -92,7 +92,8 @@ internal fun PreviewHost(
             return@LaunchedEffect
         }
         val ext = file.name.substringAfterLast('.', "").lowercase()
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        val mime = if (ext == "xlsx") "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

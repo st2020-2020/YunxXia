@@ -11,6 +11,8 @@ import app.yunxia.core.data.ReadingProgress
 import app.yunxia.core.data.UiError
 import app.yunxia.core.designsystem.format.formatBytes
 import app.yunxia.core.oss.BucketRef
+import app.yunxia.feature.preview.xlsx.Workbook
+import app.yunxia.feature.preview.xlsx.WorkbookProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -113,7 +115,9 @@ internal class PreviewViewModel(
         contentJob?.cancel()
         contentJob = when (kind) {
             PreviewKind.Text -> viewModelScope.launch { loadText(file) }
-            PreviewKind.Pdf -> viewModelScope.launch { downloadPdf(file) }
+            PreviewKind.Pdf, PreviewKind.Spreadsheet -> viewModelScope.launch {
+                downloadDocument(file, spreadsheet = kind == PreviewKind.Spreadsheet)
+            }
             else -> null
         }
     }
@@ -121,7 +125,8 @@ internal class PreviewViewModel(
     fun retryContent() {
         val s = _state.value
         if (s.busy || !isCurrentAccount()) return
-        // A corrupt cached PDF must be downloaded anew. Always re-read metadata on retry.
+        // A corrupt or evicted document must be downloaded anew. Always re-read metadata on retry.
+        (s.content as? ContentState.WorkbookReady)?.book?.file?.delete()
         (s.content as? ContentState.PdfReady)?.let { File(it.path).delete() }
         retry()
     }
@@ -169,60 +174,69 @@ internal class PreviewViewModel(
         }
     }
 
-    private suspend fun downloadPdf(file: FileItem.File) {
-        if (file.size > PDF_PREVIEW_LIMIT_BYTES) {
-            _state.update {
-                it.copy(
-                    content = ContentState.Failed(
-                        UiError(
-                            ErrorKind.Unknown, "文件太大，无法预览",
-                            "这个 PDF 有 ${formatBytes(file.size)}，超过 50 MB。请下载后用其他应用打开。",
-                        ),
-                    ),
-                )
-            }
+    private suspend fun downloadDocument(file: FileItem.File, spreadsheet: Boolean) {
+        val limit = if (spreadsheet) XLSX_PREVIEW_LIMIT_BYTES else PDF_PREVIEW_LIMIT_BYTES
+        val label = if (spreadsheet) "Excel 表格" else "PDF"
+        if (file.size > limit) {
+            val error = UiError(
+                ErrorKind.Unknown, "文件太大，无法预览",
+                "这个 $label 有 ${formatBytes(file.size)}，超过 ${formatBytes(limit)}。请下载后用其他应用打开。",
+            )
+            _state.update { it.copy(content = ContentState.Failed(error)) }
             return
         }
-        _state.update { it.copy(content = ContentState.PdfDownloading(0, file.size)) }
-        val dir = File(cacheDir, "preview-pdf").apply { mkdirs() }
         val name = previewCacheName(accountId, file)
-        val target = File(dir, "$name.pdf")
-        if (!file.eTag.isNullOrBlank() && target.exists() && target.length() > 0 && target.length() == file.size) {
-            _state.update { it.copy(content = ContentState.PdfReady(target.absolutePath)) }
-            return
-        }
-        val part = File(dir, "$name.part")
-        try {
-            withContext(Dispatchers.IO) {
-                streamTo(objects.previewUrl(bucket, key), part, file.size) { done, total ->
-                    _state.update { it.copy(content = ContentState.PdfDownloading(done, total)) }
+        val target = if (spreadsheet) File(cacheDir, "preview-open/$name/document.xlsx")
+        else File(cacheDir, "preview-pdf/$name.pdf")
+        val cached = !file.eTag.isNullOrBlank() && target.isFile && target.length() > 0 && target.length() == file.size
+        if (!cached) {
+            _state.update { it.copy(content = ContentState.DocumentDownloading(0, file.size)) }
+            try {
+                withContext(Dispatchers.IO) {
+                    val dir = checkNotNull(target.parentFile)
+                    if (!dir.isDirectory) check(dir.mkdirs() || dir.isDirectory)
+                    val part = File.createTempFile("preview-", ".part", dir)
+                    try {
+                        streamTo(objects.previewUrl(file.bucket, file.key), part, file.size, limit) { done, total ->
+                            _state.update { it.copy(content = ContentState.DocumentDownloading(done, total)) }
+                        }
+                        ensureActive()
+                        check(part.renameTo(target))
+                    } finally {
+                        part.delete()
+                    }
                 }
-            }
-            check(part.renameTo(target))
-            _state.update { it.copy(content = ContentState.PdfReady(target.absolutePath)) }
-        } catch (e: CancellationException) {
-            part.delete()
-            throw e
-        } catch (e: Throwable) {
-            part.delete()
-            _state.update {
-                it.copy(
-                    content = ContentState.Failed(
-                        (e as? AppException)?.error ?: UiError(
-                            ErrorKind.Network, "PDF 加载失败",
-                            "网络中断或链接已过期，请重试。",
-                            code = e.javaClass.simpleName, retryable = true,
-                        ),
-                    ),
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val error = (e as? AppException)?.error ?: UiError(
+                    ErrorKind.Network, "$label 加载失败", "网络中断或链接已过期，请重试。",
+                    code = e.javaClass.simpleName, retryable = true,
                 )
+                _state.update { it.copy(content = ContentState.Failed(error)) }
+                return
             }
         }
+        if (!isCurrentAccount()) return
+        val content = if (spreadsheet) {
+            _state.update { it.copy(content = ContentState.Loading) }
+            try {
+                ContentState.WorkbookReady(withContext(Dispatchers.IO) { Workbook.open(target) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = (e as? WorkbookProblem)?.message ?: "文件可能已损坏或格式不符。请用其他应用打开。"
+                ContentState.Failed(UiError(ErrorKind.Unknown, "无法预览表格", message))
+            }
+        } else ContentState.PdfReady(target.absolutePath)
+        if (isCurrentAccount()) _state.update { it.copy(content = content) }
     }
 
     private suspend fun streamTo(
         url: String,
         out: File,
         expected: Long,
+        limit: Long = PDF_PREVIEW_LIMIT_BYTES,
         onProgress: ((done: Long, total: Long) -> Unit)? = null,
     ) {
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -234,7 +248,7 @@ internal class PreviewViewModel(
             }
             if (conn.responseCode != HttpURLConnection.HTTP_OK) error("HTTP ${conn.responseCode}")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: expected
-            if (total > PDF_PREVIEW_LIMIT_BYTES) error("too large")
+            if (total > limit) error("too large")
             val ctx = currentCoroutineContext()
             conn.inputStream.use { input ->
                 out.outputStream().use { output ->
@@ -247,7 +261,7 @@ internal class PreviewViewModel(
                         if (n < 0) break
                         output.write(buf, 0, n)
                         done += n
-                        if (done > PDF_PREVIEW_LIMIT_BYTES) error("too large")
+                        if (done > limit) error("too large")
                         if (onProgress != null && done - lastReport >= 256 * 1024) {
                             lastReport = done
                             onProgress(done, total)
@@ -429,15 +443,22 @@ internal class PreviewViewModel(
 
     fun externalOpenHandled() = _state.update { it.copy(externalOpenPath = null) }
 
-    /** Downloads the file into preview cache (reusing PDF cache when ready) to launch an external viewer. */
+    /** Reuse the verified object version when handing a document to the external viewer. */
     fun openWithExternalApp() {
         if (!isCurrentAccount()) return
         val s = _state.value
         val file = s.current ?: return
         if (s.busy) return
-        val existingPdf = (s.content as? ContentState.PdfReady)?.path
-        if (existingPdf != null && File(existingPdf).exists()) {
-            _state.update { it.copy(externalOpenPath = existingPdf) }
+        val document = when (val content = s.content) {
+            is ContentState.PdfReady -> File(content.path)
+            is ContentState.WorkbookReady -> content.book.file
+            else -> if (s.kind == PreviewKind.Spreadsheet && !file.eTag.isNullOrBlank()) {
+                File(cacheDir, "preview-open/${previewCacheName(accountId, file)}/document.xlsx")
+                    .takeIf { it.length() > 0 && it.length() == file.size }
+            } else null
+        }
+        if (document?.isFile == true) {
+            _state.update { it.copy(externalOpenPath = document.absolutePath) }
             return
         }
         if (file.size > PDF_PREVIEW_LIMIT_BYTES) {

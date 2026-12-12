@@ -521,7 +521,7 @@ internal fun LoadingFooter(loading: Boolean, onLoadMore: () -> Unit) {
 
 internal fun isPreviewable(file: FileItem.File): Boolean = when (file.kind) {
     app.yunxia.core.data.FileKind.Image, app.yunxia.core.data.FileKind.Video, app.yunxia.core.data.FileKind.Audio,
-    app.yunxia.core.data.FileKind.Pdf, app.yunxia.core.data.FileKind.Text -> true
+    app.yunxia.core.data.FileKind.Spreadsheet, app.yunxia.core.data.FileKind.Pdf, app.yunxia.core.data.FileKind.Text -> true
     else -> false
 }
 

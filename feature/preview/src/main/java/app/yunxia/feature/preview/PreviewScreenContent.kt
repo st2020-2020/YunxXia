@@ -158,7 +158,13 @@ private fun PreviewFailure(state: PreviewUiState, cb: PreviewCallbacks) {
                     state.file != null && error.kind == ErrorKind.Unknown -> YxAction("下载", cb.onDownload)
                     else -> null
                 },
-                secondaryAction = if (missing && cb.isFavorite) YxAction("移出常用", cb.onFavorite) else null,
+                secondaryAction = when {
+                    missing && cb.isFavorite -> YxAction("移出常用", cb.onFavorite)
+                    state.kind == PreviewKind.Spreadsheet && error?.kind == ErrorKind.Unknown &&
+                        (state.file?.size ?: Long.MAX_VALUE) <= PDF_PREVIEW_LIMIT_BYTES ->
+                        YxAction("用其他应用打开", cb.onOpenExternal)
+                    else -> null
+                },
             )
         }
     }
@@ -178,7 +184,7 @@ private fun BoxScope.ReadyContent(
         PreviewFailure(state, cb)
         return
     }
-    if (state.kind == PreviewKind.Text || state.kind == PreviewKind.Pdf) {
+    if (state.kind == PreviewKind.Text || state.kind == PreviewKind.Pdf || state.kind == PreviewKind.Spreadsheet) {
         key(file.key, file.eTag) { ContentBody(state, urls, chromeVisible, onToggleChrome, cb) }
         return
     }
@@ -199,7 +205,7 @@ private fun BoxScope.ReadyContent(
         PreviewKind.Image -> if (pagerState != null) ImagePager(state, pagerState, urls, cb, onToggleChrome) { imageFailed = it }
         PreviewKind.Video -> if (media != null) VideoPane(media, onToggleChrome)
         PreviewKind.Audio -> if (media != null) AudioPane(file.name, media)
-        PreviewKind.Text, PreviewKind.Pdf -> Unit
+        PreviewKind.Text, PreviewKind.Pdf, PreviewKind.Spreadsheet -> Unit
         PreviewKind.Archived -> Box(Modifier.fillMaxSize().padding(top = topInset)) { ArchivedMessage(cb.onTryArchived) }
         PreviewKind.Unsupported -> UnsupportedPane(file, cb.onOpenExternal, cb.onDownload, Modifier.padding(top = topInset))
     }
@@ -289,12 +295,14 @@ private fun ContentBody(
 ) {
     when (val content = state.content) {
         is ContentState.Text -> TextPane(content, state, urls, chromeVisible, onTap, cb)
+        is ContentState.WorkbookReady -> SpreadsheetPane(content.book, state, cb)
         is ContentState.PdfReady -> PdfPane(content.path, state, chromeVisible, onTap, cb)
         is ContentState.Failed -> PreviewFailure(state, cb)
         else -> Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             TopBar(state.file?.name.orEmpty(), null, cb.onBack, null)
-            if (content is ContentState.PdfDownloading) {
-                PdfDownloadingPane(content.doneBytes, content.totalBytes)
+            if (content is ContentState.DocumentDownloading) {
+                val label = if (state.kind == PreviewKind.Spreadsheet) "表格" else "PDF"
+                DocumentDownloadingPane(label, content.doneBytes, content.totalBytes)
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(36.dp), color = PreviewColors.OnBackground, strokeWidth = 2.dp)
@@ -345,6 +353,7 @@ private fun tileKind(kind: FileKind): FileTileKind = when (kind) {
     FileKind.Video -> FileTileKind.Video
     FileKind.Audio -> FileTileKind.Audio
     FileKind.Pdf -> FileTileKind.Pdf
+    FileKind.Spreadsheet -> FileTileKind.Spreadsheet
     FileKind.Text -> FileTileKind.Text
     FileKind.Archive -> FileTileKind.Archive
     FileKind.Other -> FileTileKind.Other

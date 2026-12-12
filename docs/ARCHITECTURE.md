@@ -23,7 +23,7 @@
 | `:feature:onboarding` | 欢迎页、添加/编辑账号 |
 | `:feature:browser` | Bucket 列表、文件浏览、详情、多选操作、分享链接、目录选择器 |
 | `:feature:upload` | 上传面板（相册、文件、拍照、新建文件夹、命名规则） |
-| `:feature:preview` | 图片、视频、音频、文本、PDF 预览 |
+| `:feature:preview` | 图片、视频、音频、文本、PDF 与 XLSX 只读预览 |
 | `:feature:transfer` | 传输列表（进行中 / 已完成 / 失败） |
 | `:feature:settings` | 设置、账号管理 |
 | `:app` | `Application`、`MainActivity`、导航与底部栏、应用锁、外部分享入口、运行时权限、应用更新 |
@@ -72,6 +72,13 @@
 - `HistoryRepository` 按账号管理本机历史。最多保留 40 个最近文件、6 个目录、8 个搜索词，以及 24 个空间的最后位置。暂停时隐藏已有记录并停止新增，主动选择的空间作为偏好单独保留。
 - 记录更新由应用级协程合并落盘。移除账号时，在同一次 DataStore 编辑中清理账号、收藏和最近记录。旧版无归属的上传路径通过 `DiscardUnownedUploadPath` 迁移清除。
 - `UploadCoordinator` 在 Activity 内保留待确认的文件，跨账号选择时借用目标账号的网关列目录。最终确认才切换账号，提交队列前再次核对所属账号。
+
+### XLSX 预览
+
+- `FileKind.Spreadsheet` 仅匹配 .xlsx，沿用归档文件解冻提示。预览与 PDF 共用可取消的临时文件下载，原文件分别限制为 20 MiB 和 50 MiB。XLSX 位于 `preview-open/<hash>/document.xlsx`，按账号、空间、地域、对象路径和 ETag 隔离。仅在 ETag 非空且长度一致时复用下载缓存。
+- `Workbook` 在 IO 线程用 ZipFile 和 XmlPullParser 读取工作簿关系、共享字符串和样式。仅按需打开当前可见工作表，切换时取消旧任务并关闭流。拒绝 DTD，忽略外部关系，不访问工作簿里的网址，不执行公式。按元数据与实际解压字节数分别限制各部件的大小。
+- `SheetReader` 通过稀疏坐标保存非空单元格。单表达到 10 万格或 500 万字符时停止并显示部分预览提示。单个工作表 XML 上限 24 MiB，共享字符串 XML 上限 12 MiB，样式 XML 上限 4 MiB。只读结果来自文件缓存，公式缺少结果时展示原式或缺失提示。
+- Compose 管理表签、查找与详情。原生 `SheetGrid` 只绘制可见网格，以 `GridAxis` 共用冻结、绘制、点击和查找坐标。冻结区超过可视区域的 45% 时临时释放该方向。每张表只保存滚动、缩放与选区，单元格内容不写入界面恢复状态。
 
 ### 传输
 

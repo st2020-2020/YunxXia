@@ -102,7 +102,7 @@ internal fun List<Favorite>.withFileFavorite(bucket: BucketRef, key: String, ena
     return others + Favorite(parent, key.substringAfterLast('/'), key)
 }
 
-enum class FileKind { Folder, Image, Video, Audio, Pdf, Text, Archive, Other }
+enum class FileKind { Folder, Image, Video, Audio, Pdf, Text, Archive, Other, Spreadsheet }
 
 sealed interface FileItem {
     val name: String

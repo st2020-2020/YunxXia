@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.4.6-beta] - 2026-12-12
+
+- 点开 XLSX 文件即可在手机上只读预览。表格在本机解析，无需上传到第三方服务。
+- 可切换工作表、双向滚动、双指缩放，也可选「适合宽度」。切回原表时保留位置、缩放和选择。
+- 支持按内容或坐标查找。点选单元格可查看并复制完整内容，公式显示文件保存的结果，不重新计算。
+- 支持常用日期、金额、百分比、合并单元格与冻结窗格。窄屏和大字号下可点当前表名切换工作表。
+- 支持 20 MB 以内的未加密 .xlsx 文件。单表最多预览 10 万个非空单元格，超限会提示。旧版 .xls、加密文件或需要查看图表时，可下载后用其他应用打开。
+- 0.4.5-beta 可在「设置 → 关于 → 应用更新」直接升级。更早版本请下载 APK 覆盖安装，无需卸载。
+
 ## [0.4.5-beta] - 2026-12-12
 
 - 支持在「设置 → 关于 → 应用更新」或欢迎页检查 GitHub 新版本，查看更新内容、下载进度，并可取消下载。
@@ -104,7 +113,8 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunXia/compare/v0.4.5-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunXia/compare/v0.4.6-beta...HEAD
+[0.4.6-beta]: https://github.com/st2020-2020/YunXia/compare/v0.4.5-beta...v0.4.6-beta
 [0.4.5-beta]: https://github.com/st2020-2020/YunXia/compare/v0.4.4-beta...v0.4.5-beta
 [0.4.4-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.3-beta...v0.4.4-beta
 [0.4.3-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.2-beta...v0.4.3-beta

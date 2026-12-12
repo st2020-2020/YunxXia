@@ -12,6 +12,7 @@ import app.yunxia.core.data.fake.FakeData
 import app.yunxia.core.data.fake.FakeDataGraph
 import app.yunxia.core.data.fake.FakeObjectRepository
 import app.yunxia.core.oss.BucketRef
+import app.yunxia.feature.preview.xlsx.testWorkbook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -163,6 +164,43 @@ class PreviewViewModelTest {
         assertEquals(last, history.value.progress(bucket, path))
     }
 
+    @Test fun spreadsheetCacheOpensOnlyCurrentVersionAndCanBeHandedOff() = runBlocking {
+        val key = "2026/report.xlsx"
+        val temp = testWorkbook(cache.newFile())
+        objects.sheetSize = temp.length()
+        val file = objects.details(bucket, key).file
+        val path = File(cache.root, "preview-open/${previewCacheName(account.id, file)}/document.xlsx")
+        temp.copyTo(path)
+        val vm = viewer(key)
+        val ready = withTimeout(5_000) { vm.state.first { it.content is ContentState.WorkbookReady } }
+        assertEquals(PreviewKind.Spreadsheet, ready.kind)
+        assertTrue(history.value.files.isEmpty())
+        (ready.content as ContentState.WorkbookReady).book.readSheet(0)
+        vm.opened(key)
+        assertEquals(key, history.value.files.single().key)
+        vm.openWithExternalApp()
+        assertEquals(path.absolutePath, vm.state.value.externalOpenPath)
+        vm.externalOpenHandled()
+        graph.accounts.switchTo("another")
+        vm.openWithExternalApp()
+        assertNull(vm.state.value.externalOpenPath)
+    }
+
+    @Test fun brokenAndOversizeSpreadsheetsDoNotEnterHistory() = runBlocking {
+        val key = "2026/bad.xlsx"
+        objects.sheetSize = XLSX_PREVIEW_LIMIT_BYTES + 1
+        val big = viewer(key)
+        assertEquals("文件太大，无法预览", big.state.value.failure?.title)
+        objects.sheetSize = 20
+        val file = objects.details(bucket, key).file
+        val folder = cache.newFolder("preview-open", previewCacheName(account.id, file))
+        File(folder, "document.xlsx").writeBytes(ByteArray(20))
+        val failed = viewer(key)
+        val state = withTimeout(5_000) { failed.state.first { it.failure != null } }
+        assertEquals("无法预览表格", state.failure?.title)
+        assertTrue(history.value.files.isEmpty())
+    }
+
     @Test fun queuedRenameKeepsTheOriginalPathAndAvoidsPrematureSuccess() = runBlocking {
         val vm = textViewer()
         vm.requestRename()
@@ -176,13 +214,14 @@ class PreviewViewModelTest {
 
     private class PreviewObjects : ObjectRepository by FakeObjectRepository() {
         val version = "current"
+        var sheetSize: Long? = null
         var detailsError: ErrorKind? = null
         var readError: ErrorKind? = null
 
         override suspend fun details(bucket: BucketRef, key: String): FileDetails {
             detailsError?.let { throw AppException(UiError(it, "失败", "不可访问")) }
             val details = FakeObjectRepository().details(bucket, key)
-            return details.copy(file = details.file.copy(eTag = version))
+            return details.copy(file = details.file.copy(eTag = version, size = sheetSize ?: details.file.size))
         }
 
         override suspend fun readText(bucket: BucketRef, key: String, maxBytes: Long): String {

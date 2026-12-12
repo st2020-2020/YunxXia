@@ -12,10 +12,11 @@ import java.util.Locale
 internal const val PREVIEW_PROCESS = "image/resize,m_lfit,w_2048,h_2048/format,webp"
 internal const val TEXT_PREVIEW_LIMIT_BYTES = 512L * 1024
 internal const val PDF_PREVIEW_LIMIT_BYTES = 50L * 1024 * 1024
+internal const val XLSX_PREVIEW_LIMIT_BYTES = 20L * 1024 * 1024
 internal const val MAX_LINE_CHARS = 4000
 
 /** Which viewer a file opens in. */
-internal enum class PreviewKind { Image, Video, Audio, Text, Pdf, Archived, Unsupported }
+internal enum class PreviewKind { Image, Video, Audio, Text, Pdf, Spreadsheet, Archived, Unsupported }
 
 internal fun needsThaw(storageClass: StorageClass): Boolean = when (storageClass) {
     StorageClass.Archive, StorageClass.ColdArchive, StorageClass.DeepColdArchive -> true
@@ -32,6 +33,7 @@ internal fun routeFor(kind: FileKind, storageClass: StorageClass, ignoreArchive:
     return when (kind) {
         FileKind.Video -> PreviewKind.Video
         FileKind.Audio -> PreviewKind.Audio
+        FileKind.Spreadsheet -> PreviewKind.Spreadsheet
         FileKind.Text -> PreviewKind.Text
         FileKind.Pdf -> PreviewKind.Pdf
         else -> PreviewKind.Unsupported

@@ -122,7 +122,7 @@ internal class PdfDoc private constructor(
 }
 
 @Composable
-internal fun PdfDownloadingPane(done: Long, total: Long, modifier: Modifier = Modifier) {
+internal fun DocumentDownloadingPane(label: String, done: Long, total: Long, modifier: Modifier = Modifier) {
     val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
     Column(
         modifier.fillMaxSize().padding(48.dp),
@@ -135,7 +135,7 @@ internal fun PdfDownloadingPane(done: Long, total: Long, modifier: Modifier = Mo
             color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.outlineVariant,
         )
         Text(
-            "正在加载 PDF · ${(fraction * 100).toInt()}% · ${formatBytes(done)} / ${formatBytes(total)}",
+            "正在加载 $label · ${(fraction * 100).toInt()}% · ${formatBytes(done)} / ${formatBytes(total)}",
             color = PreviewColors.Muted, style = MaterialTheme.typography.bodyMedium,
         )
     }

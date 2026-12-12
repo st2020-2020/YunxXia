@@ -66,6 +66,7 @@ internal fun tileKindFor(mimeType: String?, name: String): FileTileKind {
         mime.startsWith("video/") -> FileTileKind.Video
         mime.startsWith("audio/") -> FileTileKind.Audio
         mime == "application/pdf" || ext == "pdf" -> FileTileKind.Pdf
+        ext == "xlsx" || mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> FileTileKind.Spreadsheet
         mime.startsWith("text/") || ext in setOf("txt", "md", "json", "xml", "csv", "log", "kt", "java", "js", "py") -> FileTileKind.Text
         mime.contains("zip") || mime.contains("compressed") || mime.contains("tar") ||
             ext in setOf("zip", "rar", "7z", "tar", "gz") -> FileTileKind.Archive

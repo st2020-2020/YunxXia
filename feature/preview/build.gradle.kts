@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.customview)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -38,6 +39,8 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.media3.ui)
+    // Android provides XmlPullParser at runtime. JVM tests use the same parser API.
+    testImplementation(libs.kxml2)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

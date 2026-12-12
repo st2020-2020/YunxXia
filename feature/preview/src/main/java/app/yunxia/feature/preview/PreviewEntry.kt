@@ -6,7 +6,7 @@ import app.yunxia.core.oss.BucketRef
 
 /**
  * Full-screen preview of one object: images (zoom, swipe between images of the same folder,
- * thumbnail first then "view original"), video/audio (Media3), text, PDF.
+ * thumbnail first then "view original"), video/audio (Media3), text, PDF, XLSX.
  */
 @Composable
 fun PreviewScreen(

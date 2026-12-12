@@ -23,12 +23,22 @@ SDK 已接受许可时，AGP 会自动下载缺少的 Platform 和 Build-Tools�
 ./gradlew :app:assembleDebug        # 调试包
 ./gradlew :app:assembleBeta         # 测试包，默认不混淆，有发布密钥时使用固定签名
 ./gradlew testDebugUnitTest         # 全部单元测试
-./gradlew :app:connectedDebugAndroidTest  # 在连接的测试设备上检查底栏与侧栏的连点和按压反馈
+./gradlew :app:connectedDebugAndroidTest  # 在测试设备上检查导航、预览和升级交互
 ./gradlew :core:oss:testDebugUnitTest   # 单个模块的测试
 ./gradlew :app:installDebug         # 安装到已连接的设备
 ```
 
 开发时尽量只编译你改动的模块，例如 `./gradlew :feature:browser:compileDebugKotlin`。
+
+### 表格预览回归
+
+`./gradlew :feature:preview:testDebugUnitTest` 覆盖工作簿关系、单元格格式、公式缓存、隐藏区域、冻结坐标、读取限额和损坏文件。单独验证 Android 上的双指缩放、查找、切表与空表，可以在测试设备上运行以下命令。
+
+```bash
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.yunxia.preview.SpreadsheetPreviewTest
+```
+
+测试会在调试应用的私有缓存生成样表，结束后清除，无需 OSS 账号。验证发布版时，另用覆盖多张可见表、合并单元格、冻结行列和长备注的文件，检查大字号窄屏、横屏、深色模式和无法预览时的外部打开入口。
 
 ## 依赖镜像
 

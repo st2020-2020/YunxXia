@@ -50,6 +50,9 @@ object YunxiaIcons {
     val Audio: ImageVector by lazy { strokeIcon("Audio", "M9 18V5l11-2v13", circ(6, 18, 3), circ(17, 16, 3)) }
     val Doc: ImageVector by lazy { strokeIcon("Doc", DOC, "M14 3v5h5", "M9 13h6M9 17h6") }
     val Pdf: ImageVector by lazy { strokeIcon("Pdf", DOC, "M14 3v5h5", "M9 17v-4h1.5a1.25 1.25 0 0 1 0 2.5H9", "M14 13v4") }
+    val Spreadsheet: ImageVector by lazy {
+        strokeIcon("Spreadsheet", rr(3, 4, 18, 16, 2), "M3 9h18M3 14.5h18M10 9v11")
+    }
     val Code: ImageVector by lazy { strokeIcon("Code", "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14") }
     val Archive: ImageVector by lazy { strokeIcon("Archive", "M3 4h18v4H3z", "M4.5 8v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8", "M10 12h4") }
     val File: ImageVector by lazy { strokeIcon("File", DOC, "M14 3v5h5") }

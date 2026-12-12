@@ -39,7 +39,7 @@ fun matchesFilter(item: FileItem, filter: TypeFilter): Boolean = when (item) {
         TypeFilter.All -> true
         TypeFilter.Images -> item.kind == FileKind.Image
         TypeFilter.Videos -> item.kind == FileKind.Video
-        TypeFilter.Documents -> item.kind == FileKind.Pdf || item.kind == FileKind.Text
+        TypeFilter.Documents -> item.kind == FileKind.Pdf || item.kind == FileKind.Text || item.kind == FileKind.Spreadsheet
     }
 }
 

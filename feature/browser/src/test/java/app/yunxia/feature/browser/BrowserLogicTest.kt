@@ -35,6 +35,17 @@ class BrowserLogicTest {
         assertEquals(6, arrangeItems(items, TypeFilter.All, SortOrder()).size)
     }
 
+    @Test fun spreadsheetsOpenDirectlyAndAppearInDocuments() {
+        val name = "月度汇总.XLSX"
+        val item = file(name, kind = app.yunxia.core.data.FileKinds.of(name))
+        assertEquals(FileKind.Spreadsheet, item.kind)
+        assertTrue(isPreviewable(item))
+        assertEquals(listOf(item), arrangeItems(listOf(item), TypeFilter.Documents, SortOrder()))
+        for (other in listOf("old.xls", "macros.xlsm", "archive.xlsx.zip")) {
+            assertFalse(isPreviewable(file(other, kind = app.yunxia.core.data.FileKinds.of(other))))
+        }
+    }
+
     @Test fun foldersAlwaysComeFirst() {
         val items = listOf(file("a.txt"), folder("z"), file("b.txt"), folder("m"))
         val out = arrangeItems(items, TypeFilter.All, SortOrder(SortField.Size, ascending = false))

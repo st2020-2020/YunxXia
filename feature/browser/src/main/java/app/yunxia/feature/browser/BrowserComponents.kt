@@ -87,6 +87,7 @@ fun FileKind.toTile(): FileTileKind = when (this) {
     FileKind.Video -> FileTileKind.Video
     FileKind.Audio -> FileTileKind.Audio
     FileKind.Pdf -> FileTileKind.Pdf
+    FileKind.Spreadsheet -> FileTileKind.Spreadsheet
     FileKind.Text -> FileTileKind.Text
     FileKind.Archive -> FileTileKind.Archive
     FileKind.Other -> FileTileKind.Other

@@ -73,7 +73,7 @@ private fun UnsupportedPreviewScreen() = Preview(ready(PreviewKind.Unsupported, 
 @Preview(name = "pdf downloading", widthDp = 360, heightDp = 720)
 @Composable
 private fun PdfPreviewScreen() = Preview(
-    ready(PreviewKind.Pdf, file("doc.pdf", FileKind.Pdf, 8_000_000), ContentState.PdfDownloading(3_000_000, 8_000_000)),
+    ready(PreviewKind.Pdf, file("doc.pdf", FileKind.Pdf, 8_000_000), ContentState.DocumentDownloading(3_000_000, 8_000_000)),
 )
 
 @Preview(name = "loading", widthDp = 360, heightDp = 720)

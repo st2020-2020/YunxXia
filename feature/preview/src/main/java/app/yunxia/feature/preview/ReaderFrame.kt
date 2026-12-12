@@ -68,6 +68,7 @@ internal fun ReaderFrame(
     navigateLabel: String = "章节目录",
     copyAll: (() -> Unit)? = null,
     opened: Boolean = true,
+    headerAction: (@Composable () -> Unit)? = null,
     tools: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
@@ -100,7 +101,8 @@ internal fun ReaderFrame(
                             color = PreviewColors.OnBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         if (sideTools) Box(Modifier.fillMaxWidth(.48f)) { tools?.invoke() }
-                        IconButton(cb.onShare, Modifier.size(48.dp)) {
+                        if (headerAction != null) headerAction()
+                        else IconButton(cb.onShare, Modifier.size(48.dp)) {
                             Icon(YunxiaIcons.Share, "分享链接", Modifier.size(22.dp))
                         }
                         IconButton({ options = true }, Modifier.size(48.dp)) {

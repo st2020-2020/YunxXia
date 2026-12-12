@@ -60,6 +60,8 @@ class UploadLogicTest {
         assertEquals(FileTileKind.Image, tileKindFor("image/heic", "a.heic"))
         assertEquals(FileTileKind.Video, tileKindFor("video/mp4", "a.mp4"))
         assertEquals(FileTileKind.Pdf, tileKindFor(null, "a.PDF"))
+        assertEquals(FileTileKind.Spreadsheet, tileKindFor("application/zip", "a.XLSX"))
+        assertEquals(FileTileKind.Spreadsheet, tileKindFor("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "表格"))
         assertEquals(FileTileKind.Archive, tileKindFor("application/zip", "a.zip"))
         assertEquals(FileTileKind.Other, tileKindFor(null, "a.bin"))
     }

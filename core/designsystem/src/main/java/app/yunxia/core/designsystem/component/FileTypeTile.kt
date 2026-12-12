@@ -23,7 +23,7 @@ import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 
 /** Kinds of file/folder tile. */
-enum class FileTileKind { Folder, Image, Video, Audio, Pdf, Text, Archive, Other }
+enum class FileTileKind { Folder, Image, Video, Audio, Pdf, Text, Archive, Other, Spreadsheet }
 
 @Composable
 fun MarkdownTile(modifier: Modifier = Modifier, size: Dp = 40.dp) {
@@ -50,6 +50,7 @@ fun FileTypeTile(
         FileTileKind.Video -> Triple(c.tileVideoBg, c.tileVideoFg, YunxiaIcons.Play)
         FileTileKind.Audio -> Triple(c.warningContainer, c.onWarningContainer, YunxiaIcons.Audio)
         FileTileKind.Pdf -> Triple(c.tileDocBg, c.tileDocFg, YunxiaIcons.Pdf)
+        FileTileKind.Spreadsheet -> Triple(c.tileDocBg, c.tileDocFg, YunxiaIcons.Spreadsheet)
         FileTileKind.Text -> Triple(c.tileTextBg, c.tileTextFg, YunxiaIcons.Code)
         FileTileKind.Archive -> Triple(c.tileArchiveBg, c.tileArchiveFg, YunxiaIcons.Archive)
         FileTileKind.Other -> Triple(m.surfaceContainerHigh, m.onSurfaceVariant, YunxiaIcons.File)
