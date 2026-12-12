@@ -44,14 +44,14 @@ class PageMotionTest {
 
     // Match MainActivity, including the side-mounted three-button navigation bar in landscape.
     @Composable
-    private fun viewport() = Modifier.fillMaxSize()
+    private fun Modifier.viewport() = fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         .testTag("pager")
 
     private fun launch(direction: LayoutDirection = LayoutDirection.Ltr) {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                TabPager(tab, true, { tab = it }, viewport()) { page ->
+                TabPager(tab, true, { tab = it }, Modifier.viewport()) { page ->
                     LifecycleResumeEffect(page) {
                         resumed.add(page)
                         onPauseOrDispose {}
@@ -118,7 +118,7 @@ class PageMotionTest {
         lateinit var nav: NavHostController
         compose.setContent {
             nav = rememberNavController()
-            PageNavigation(nav, BucketsRoute, viewport()) {
+            PageNavigation(nav, BucketsRoute, Modifier.viewport()) {
                 composable<BucketsRoute> { Box(Modifier.fillMaxSize().background(colors[0])) }
                 composable<HistoryRoute> { Box(Modifier.fillMaxSize().background(colors[1])) }
             }
