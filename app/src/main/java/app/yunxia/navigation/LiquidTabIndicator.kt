@@ -21,8 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.yunxia.core.designsystem.component.GalleryEase
 import kotlin.math.abs
@@ -58,7 +56,7 @@ internal fun rememberTabLens(selected: Tab, pressedIndex: Int): TabLens {
 
 /** One clipped layer for the entire group. All frame-by-frame reads stay in graphicsLayer. */
 @Composable
-internal fun BoxScope.LiquidTabIndicator(lens: TabLens, vertical: Boolean) {
+internal fun BoxScope.LiquidTabIndicator(lens: TabLens) {
     val surface = MaterialTheme.colorScheme.surface
     val ink = MaterialTheme.colorScheme.onSurface
     val dark = surface.luminance() < .5f
@@ -89,19 +87,17 @@ internal fun BoxScope.LiquidTabIndicator(lens: TabLens, vertical: Boolean) {
         )
     }
     val fraction = 1f / Tab.entries.size
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     Box(Modifier.matchParentSize()) {
         Box(
-            Modifier.fillMaxWidth(if (vertical) 1f else fraction).fillMaxHeight(if (vertical) fraction else 1f)
+            Modifier.fillMaxWidth().fillMaxHeight(fraction)
                 .graphicsLayer {
                     val stretch = abs(lens.stretch)
                     val length = 1f + stretch - .035f * lens.press
                     val thickness = 1f - .31f * stretch - .065f * lens.press
                     alpha = lens.opacity
-                    scaleX = if (vertical) thickness else length
-                    scaleY = if (vertical) length else thickness
-                    translationX = if (vertical) 0f else direction * size.width * lens.center
-                    translationY = if (vertical) size.height * lens.center else 0f
+                    scaleX = thickness
+                    scaleY = length
+                    translationY = size.height * lens.center
                     shape = CircleShape
                     clip = true
                 }
@@ -110,8 +106,7 @@ internal fun BoxScope.LiquidTabIndicator(lens: TabLens, vertical: Boolean) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val shift = lens.stretch * 1.5f
-                    translationX = if (vertical) 0f else size.width * shift * direction
-                    translationY = if (vertical) size.height * shift else 0f
+                    translationY = size.height * shift
                     alpha = (.04f + abs(shift) + .12f * lens.press) * if (dark) .22f else 1f
                 }.background(reflection),
             )

@@ -36,7 +36,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -183,7 +185,7 @@ internal fun BucketsRoute(
     if (choosing) {
         ModalBottomSheet(
             onDismissRequest = { dismiss() },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Box(Modifier.fillMaxHeight(.78f)) {
@@ -205,8 +207,11 @@ internal fun BucketsContent(state: BucketsUiState, actions: BucketsActions, modi
         val noBuckets = state.totalBuckets == 0
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "heading") {
-                Text(if (inSheet) "切换空间" else "云匣", style = if (inSheet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                Text(
+                    if (inSheet) "切换空间" else "存储空间",
+                    style = MaterialTheme.typography.titleLarge, fontSize = 20.sp,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
             }
             item(key = "search") {
                 val avatar: @Composable () -> Unit = { AccountButton(state.current, onClick = { actions.onAccountSheet(true) }) }

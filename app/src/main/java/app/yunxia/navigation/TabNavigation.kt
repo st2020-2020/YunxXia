@@ -2,15 +2,16 @@ package app.yunxia.navigation
 
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.withResumed
 import androidx.navigation.NavBackStackEntry
@@ -63,19 +64,21 @@ internal fun rememberTabNavigation(nav: NavHostController, entry: NavBackStackEn
     }
 }
 
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): SlideDirection? {
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabOrigin(): TransformOrigin? {
     val from = initialState.destination.tab() ?: return null
     val to = targetState.destination.tab() ?: return null
     return when {
-        to > from -> SlideDirection.Start
-        to < from -> SlideDirection.End
+        to > from -> TransformOrigin(0f, .5f)
+        to < from -> TransformOrigin(1f, .5f)
         else -> null
     }
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(durationMillis: Int) =
-    tabDirection()?.let { direction ->
-        slideIntoContainer(direction, tween(durationMillis, easing = GalleryEase)) { it / 50 }
+    tabOrigin()?.let { origin ->
+        // A translated page exposed a strip of the outgoing sky beside the new toolbar.
+        // Start just outside the viewport and keep the destination opaque from the first frame.
+        scaleIn(tween(durationMillis, easing = GalleryEase), initialScale = 1.012f, transformOrigin = origin)
     }
 
 // Keep pages opaque. A short entrance follows the tab order without crossfading text.
@@ -87,7 +90,7 @@ internal inline fun <reified T : Any> NavGraphBuilder.tabScreen(
         enterTransition = { tabEnter(135) },
         // On pop the destination starts underneath the outgoing page.
         popEnterTransition = { tabEnter(50) },
-        exitTransition = { if (tabDirection() != null) ExitTransition.None else null },
+        exitTransition = { if (tabOrigin() != null) ExitTransition.None else null },
         content = content,
     )
 }

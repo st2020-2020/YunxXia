@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+## [0.4.2-beta] - 2026-12-12
+
+- 存储首页换成晴空浮云。空间名、用量、搜索和添加集中在顶部，上滑收起云景后仍可切换空间、搜索和上传。
+- 浅蓝文件夹配合更紧凑的文件行，首屏能看到更多内容。小屏和大字号下用量信息会自动换行。
+- 底部导航支持轻点和横向拖动。松手后切换页面，拖出取消。图标下方的小圆点标明当前页，玻璃透镜每 5 秒巡游一圈，页面保持不动。
+- 适配深色模式、手势导航与三键导航。关闭系统动画后透镜停在当前项，无法使用 OpenGL ES 3.0 时自动切换为简化效果。
+- 可直接覆盖安装本仓库发布的 0.4.1-beta，无需卸载。
+
 ## [0.4.1-beta] - 2026-12-12
 
 - 底部导航和横屏侧栏使用同一颗液态玻璃滑块。按下时轻微收缩，滑动时拉伸，松开后平滑归位。
@@ -72,7 +80,8 @@
 - 设置：生物识别应用锁、主题与动态取色、传输与分享默认值
 - 权限不足时给出缺少的 RAM 权限并生成授权策略
 
-[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.1-beta...HEAD
+[Unreleased]: https://github.com/st2020-2020/YunxXia/compare/v0.4.2-beta...HEAD
+[0.4.2-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.1-beta...v0.4.2-beta
 [0.4.1-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.4.0-beta...v0.4.1-beta
 [0.4.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.3.0-beta...v0.4.0-beta
 [0.3.0-beta]: https://github.com/st2020-2020/YunxXia/compare/v0.2.0-beta...v0.3.0-beta

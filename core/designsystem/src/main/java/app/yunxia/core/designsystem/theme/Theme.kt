@@ -47,7 +47,7 @@ private val Paper = Color.White
 private val Mist = Color(0xFFF5F5F7)
 private val Night = Color(0xFF101011)
 private val Graphite = Color(0xFF202022)
-private val Blue = Color(0xFF0068ED)
+private val Blue = Color(0xFF1165BC)
 
 private fun extended(ink: Color, surface: Color) = YunxiaColors(
     mutedText = ink.copy(alpha = .55f), divider = ink.copy(alpha = .10f),

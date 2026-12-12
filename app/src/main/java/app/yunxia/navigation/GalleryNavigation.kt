@@ -3,7 +3,6 @@ package app.yunxia.navigation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -36,22 +35,6 @@ internal enum class Tab(val route: Any, val label: String, val icon: ImageVector
     Settings(SettingsRoute, "设置", YunxiaIcons.Settings),
 }
 
-@Composable
-internal fun GalleryNavigation(selected: Tab, transferCount: Int, onSelect: (Tab) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.widthIn(max = 310.dp).fillMaxWidth().clip(CircleShape)
-                .background(scheme.surfaceContainer).border(.5.dp, scheme.outlineVariant, CircleShape).padding(5.dp),
-        ) {
-            NavigationItems(selected, transferCount, vertical = false, onSelect)
-        }
-    }
-}
-
 /** A short landscape window needs its vertical space for files, especially with gesture insets. */
 @Composable
 internal fun GalleryRail(selected: Tab, count: Int, onSelect: (Tab) -> Unit) {
@@ -59,17 +42,17 @@ internal fun GalleryRail(selected: Tab, count: Int, onSelect: (Tab) -> Unit) {
     Box(Modifier.fillMaxHeight().statusBarsPadding().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.width(72.dp).clip(CircleShape).background(scheme.surfaceContainer)
             .verticalScroll(rememberScrollState()).padding(4.dp)) {
-            NavigationItems(selected, count, vertical = true, onSelect)
+            RailItems(selected, count, onSelect)
         }
     }
 }
 
 @Composable
-private fun BoxScope.NavigationItems(selected: Tab, count: Int, vertical: Boolean, onSelect: (Tab) -> Unit) {
+private fun BoxScope.RailItems(selected: Tab, count: Int, onSelect: (Tab) -> Unit) {
     val sources = remember { Tab.entries.map { MutableInteractionSource() } }
     val pressed = sources.map { it.collectIsPressedAsState().value }
     val lens = rememberTabLens(selected, pressed.indexOfFirst { it })
-    LiquidTabIndicator(lens, vertical)
+    LiquidTabIndicator(lens)
 
     @Composable
     fun item(tab: Tab, modifier: Modifier) {
@@ -77,14 +60,8 @@ private fun BoxScope.NavigationItems(selected: Tab, count: Int, vertical: Boolea
             tab, tab == selected, count, sources[tab.ordinal], pressed[tab.ordinal], lens, modifier, onSelect,
         )
     }
-    if (vertical) {
-        Column(Modifier.selectableGroup()) {
-            Tab.entries.forEach { item(it, Modifier.fillMaxWidth()) }
-        }
-    } else {
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            Tab.entries.forEach { item(it, Modifier.weight(1f)) }
-        }
+    Column(Modifier.selectableGroup()) {
+        Tab.entries.forEach { item(it, Modifier.fillMaxWidth()) }
     }
 }
 

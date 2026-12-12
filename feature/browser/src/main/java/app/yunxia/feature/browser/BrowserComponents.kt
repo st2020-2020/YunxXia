@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.FileKind
 import app.yunxia.core.data.TransferStatus
@@ -146,10 +147,10 @@ private fun SelectMark(selected: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Modifier.fileLine(): Modifier {
+private fun Modifier.fileLine(inset: Dp = 71.dp): Modifier {
     val line = YunxiaTheme.colors.divider
     return drawBehind {
-        drawLine(line, Offset(80.dp.toPx(), size.height - .5f), Offset(size.width - 24.dp.toPx(), size.height - .5f))
+        drawLine(line, Offset(inset.toPx(), size.height - .5f), Offset(size.width - 24.dp.toPx(), size.height - .5f))
     }
 }
 
@@ -202,16 +203,16 @@ internal fun FolderRow(
     actions: BrowserActions? = null,
 ) {
     Row(
-        modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp)
+        modifier.fileLine().fillMaxWidth().heightIn(min = 60.dp)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
             .semantics { this.selected = selected }
-            .clickable(onClick = onClick).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+            .clickable(onClick = onClick).padding(start = 24.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(15.dp),
     ) {
-        FileTypeTile(FileTileKind.Folder, size = 40.dp)
+        FileTypeTile(FileTileKind.Folder, size = 32.dp)
         Column(Modifier.weight(1f)) {
-            Text(folder.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(folder.name, style = MaterialTheme.typography.bodyLarge, letterSpacing = (-.24).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -236,16 +237,16 @@ internal fun FileRow(
 ) {
     val stackMeta = LocalWindowInfo.current.containerDpSize.width < 360.dp || LocalDensity.current.fontScale > 1.18f
     Row(
-        modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp)
+        modifier.fileLine().fillMaxWidth().heightIn(min = 60.dp)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
             .semantics { this.selected = selected }
-            .clickable(onClick = onClick).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+            .clickable(onClick = onClick).padding(start = 24.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(15.dp),
     ) {
-        FileThumb(file, thumbnails, thumbPx, Modifier.size(40.dp), tileSize = 40.dp)
+        FileThumb(file, thumbnails, thumbPx, Modifier.size(32.dp), tileSize = 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(file.name, style = MaterialTheme.typography.bodyLarge, letterSpacing = (-.24).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (stackMeta) Text(formatBytes(file.size), style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText)
             StorageBadge(file.storageClass)
             if (parentPath != null) {
@@ -324,7 +325,7 @@ internal fun UploadRow(task: TransferTask, onPauseResume: () -> Unit, modifier: 
         else -> "${(fraction * 100).toInt()}% · ${formatBytes(task.doneBytes)} / ${formatBytes(task.totalBytes)}"
     }
     Row(
-        modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+        modifier.fileLine(84.dp).fillMaxWidth().heightIn(min = 67.dp).padding(start = 24.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

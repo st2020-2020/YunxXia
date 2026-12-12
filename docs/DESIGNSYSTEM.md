@@ -15,7 +15,8 @@ No dependency on :core:data / :core:oss — pass plain values in. All composable
 
 ## Components (`.component`)
 - `class YxAction(label, onClick)` — action descriptor used below.
-- `FileTypeTile(kind: FileTileKind, modifier, size=44.dp, cornerRadius=10.dp)`; `enum FileTileKind {Folder, Image, Video, Audio, Pdf, Text, Archive, Other}` — neutral file tile.
+- `FileTypeTile(kind: FileTileKind, modifier, size=44.dp, cornerRadius=10.dp)` — a pale blue folder or a neutral tile for Image, Video, Audio, Pdf, Text, Archive and Other. The storage list uses 32dp icons.
+- `GalleryTab(label, selected, onClick)` — a 16sp section label with a single short underline on the selected item.
 - `StatusBadge(text, tone: BadgeTone = Neutral)`; `enum BadgeTone {Neutral, Warning, Archive, Success, Error}` — exceptions only.
 - `SectionHeader(text, modifier, action: YxAction?)` — 48dp muted title with optional text button.
 - `RegionHeader(text)` — primary 13sp 32dp group header.

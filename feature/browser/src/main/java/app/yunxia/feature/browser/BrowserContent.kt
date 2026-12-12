@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -85,7 +84,6 @@ import app.yunxia.core.designsystem.LocalAppChrome
 import app.yunxia.core.designsystem.component.Breadcrumbs
 import app.yunxia.core.designsystem.component.EmptyState
 import app.yunxia.core.designsystem.component.ErrorPanel
-import app.yunxia.core.designsystem.component.GalleryHeader
 import app.yunxia.core.designsystem.component.GalleryTab
 import app.yunxia.core.designsystem.component.InfoBanner
 import app.yunxia.core.designsystem.component.SkeletonRow
@@ -173,7 +171,27 @@ internal fun BrowserContent(
     val now = remember { System.currentTimeMillis() }
 
     var shortcuts by rememberSaveable { mutableStateOf(false) }
-    val compact = LocalWindowInfo.current.containerDpSize.height < 510.dp
+    val window = LocalWindowInfo.current.containerDpSize
+    val compact = window.height < 510.dp
+    val density = LocalDensity.current
+    val skyHeight = if (window.height < 560.dp) 0.dp else ((window.height - 496.dp) * .32f).coerceAtMost(111.dp)
+    val limit = with(density) { skyHeight.toPx() }
+    // Save a fraction, not screen pixels. Resizing or entering multi-select must not lose the scroll position.
+    var collapsed by rememberSaveable { mutableFloatStateOf(0f) }
+    val collapse = remember(limit) {
+        object : NestedScrollConnection {
+            fun move(dy: Float): Offset {
+                if (limit <= 0f) return Offset.Zero
+                val before = collapsed
+                collapsed = (before - dy / limit).coerceIn(0f, 1f)
+                return Offset(0f, (before - collapsed) * limit)
+            }
+            override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+                if (available.y < 0) move(available.y) else Offset.Zero
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+                if (available.y > 0) move(available.y) else Offset.Zero
+        }
+    }
     val showHome = home != null && !state.searchActive && !state.selectionMode
     val showingFavorites = showHome && shortcuts
     BackHandler(enabled = showingFavorites) { shortcuts = false }
@@ -195,18 +213,7 @@ internal fun BrowserContent(
             when {
                 state.selectionMode -> SelectionTopBar(state, actions)
                 state.searchActive -> SearchTopBar(state, actions)
-                home != null && compact -> Row(
-                    Modifier.fillMaxWidth().windowInsetsPaddingTop().heightIn(min = 52.dp).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.weight(1f)) { SpaceHero(home, 0.dp) }
-                    IconButton(onClick = { actions.onSearch() }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
-                    AddMenu(actions)
-                }
-                home != null -> GalleryHeader("云匣", Modifier.windowInsetsPaddingTop()) {
-                    IconButton(onClick = { actions.onSearch() }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
-                    AddMenu(actions)
-                }
+                home != null -> SkyHeader(home, actions, compact, skyHeight, 1f - collapsed) { collapse.move(it) }
                 else -> NormalTopBar(state, actions)
             }
         },
@@ -216,29 +223,9 @@ internal fun BrowserContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
-            val density = LocalDensity.current
-            val maxArt = if (compact || maxHeight < 348.dp) 0.dp
-                else ((maxHeight - 330.dp) * .7f).coerceIn(84.dp, 193.dp)
-            val limit = with(density) { maxArt.toPx() }
-            // Keep the space selector reachable while giving long directories room to scroll.
-            var collapsed by rememberSaveable(limit) { mutableFloatStateOf(0f) }
-            val collapse = remember(limit) {
-                object : NestedScrollConnection {
-                    private fun move(dy: Float): Offset {
-                        val before = collapsed
-                        collapsed = (before - dy).coerceIn(0f, limit)
-                        return Offset(0f, before - collapsed)
-                    }
-                    override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-                        if (available.y < 0) move(available.y) else Offset.Zero
-                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-                        if (available.y > 0) move(available.y) else Offset.Zero
-                }
-            }
+        Box(Modifier.padding(padding).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 if (showHome) {
-                    if (!compact) SpaceHero(home, with(density) { (limit - collapsed).toDp() })
                     home.error?.let { InfoBanner(YunxiaIcons.Warning, it, action = YxAction("重试", home.onRefresh)) }
                 } else if (!state.searchActive && !state.selectionMode) {
                     val crumbs = state.location.crumbs
@@ -617,10 +604,10 @@ private fun FilterBar(
     state: BrowserUiState, actions: BrowserActions, home: Boolean, shortcuts: Boolean, onTab: (Boolean) -> Unit,
 ) {
     var sortMenu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (home) 53.dp else 60.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (home) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(21.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 GalleryTab(if (state.filter == TypeFilter.All) "全部文件" else state.filter.label, !shortcuts) {
                     if (!shortcuts && state.filter != TypeFilter.All) actions.onSetFilter(TypeFilter.All)
                     onTab(false)
