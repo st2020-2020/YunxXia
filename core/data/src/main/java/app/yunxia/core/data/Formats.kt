@@ -29,13 +29,29 @@ object FileKinds {
 
 object LinkFormatter {
     fun format(url: String, fileName: String, format: LinkFormat): String {
-        val alt = fileName.substringBeforeLast('.')
+        val image = FileKinds.of(fileName) == FileKind.Image
+        val label = if (image) fileName.substringBeforeLast('.') else fileName
         return when (format) {
             LinkFormat.Url -> url
-            LinkFormat.Markdown -> if (FileKinds.of(fileName) == FileKind.Image) "![$alt]($url)" else "[$fileName]($url)"
-            LinkFormat.Html -> if (FileKinds.of(fileName) == FileKind.Image) "<img src=\"$url\" alt=\"$alt\">" else "<a href=\"$url\">$fileName</a>"
+            LinkFormat.Markdown -> {
+                val text = buildString {
+                    for (c in label) {
+                        if (c in "\\[]*_<>`") append('\\')
+                        append(if (c == '\n' || c == '\r') ' ' else c)
+                    }
+                }
+                if (image) "![$text]($url)" else "[$text]($url)"
+            }
+            LinkFormat.Html -> {
+                val text = escapeHtml(label)
+                val href = escapeHtml(url)
+                if (image) "<img src=\"$href\" alt=\"$text\">" else "<a href=\"$href\">$text</a>"
+            }
         }
     }
+
+    private fun escapeHtml(value: String): String = value.replace("&", "&amp;")
+        .replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 }
 
 /** Parsing of user-typed "oss://bucket/path" strings (breadcrumb long-press path field). */

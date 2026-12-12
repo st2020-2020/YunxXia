@@ -67,6 +67,15 @@ class LocationTest {
     }
 
     @Test
+    fun repeatedSlashesKeepTheExactObjectPrefix() {
+        val dir = Location(b, "notes//draft/")
+        assertEquals(listOf("", "notes/", "notes//", "notes//draft/"), dir.crumbs.map { it.prefix })
+        assertEquals(Location(b, "notes//"), dir.parent)
+        assertEquals(Location(b), Location(b, "/").parent)
+        assertEquals("/", Location(b, "/").displayName)
+    }
+
+    @Test
     fun parsesOssPaths() {
         assertEquals("photos" to "2026/12/", OssPaths.parse("oss://photos/2026/12"))
         assertEquals("photos" to "", OssPaths.parse("oss://photos"))
@@ -85,6 +94,22 @@ class LocationTest {
 }
 
 class LinkFormatterTest {
+    @Test fun preservesSignedUrlAndEscapesUntrustedFileNames() {
+        val url = "https://x/file?expires=10&signature=abc"
+        assertEquals(
+            "![a\\[a\\] b]($url)",
+            LinkFormatter.format(url, "a[a]\nb.jpg", LinkFormat.Markdown),
+        )
+        assertEquals(
+            "<img src=\"https://x/file?expires=10&amp;signature=abc\" alt=\"&quot; &amp; &lt;tag&gt;\">",
+            LinkFormatter.format(url, "\" & <tag>.jpg", LinkFormat.Html),
+        )
+        assertEquals(
+            "<a href=\"https://x/file?expires=10&amp;signature=abc\">&lt;name&gt;.pdf</a>",
+            LinkFormatter.format(url, "<name>.pdf", LinkFormat.Html),
+        )
+    }
+
     @Test
     fun formats() {
         val url = "https://x/a.jpg"

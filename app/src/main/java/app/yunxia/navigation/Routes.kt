@@ -7,7 +7,14 @@ import kotlinx.serialization.Serializable
 @Serializable data object WelcomeRoute
 @Serializable data class AddAccountRoute(val sts: Boolean = false, val editId: String? = null)
 @Serializable data object BucketsRoute
-@Serializable data class BrowserRoute(val bucket: String, val region: String, val prefix: String = "") {
+@Serializable data object HistoryRoute
+@Serializable data class BrowserRoute(
+    val bucket: String,
+    val region: String,
+    val prefix: String = "",
+    val search: Boolean = false,
+    val pickingShare: Boolean = false,
+) {
     val location: Location get() = Location(BucketRef(bucket, region), prefix)
 }
 @Serializable data class PreviewRoute(val bucket: String, val region: String, val key: String)

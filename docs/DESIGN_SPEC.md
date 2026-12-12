@@ -1,92 +1,44 @@
-# 云匣 Design Spec
+# 云匣 Android 设计规范
 
-The visual language and per-screen behaviour that the Compose implementation follows.
-UI copy is Simplified Chinese; the spec itself is in English so it can be read next to the code.
-The reusable building blocks are documented in [DESIGNSYSTEM.md](DESIGNSYSTEM.md).
+适用于 0.4.0-beta。设计基准为 390 × 844 dp。以实际窗口、系统栏、字体比例和软键盘占位为准。可复用组件见 [设计系统](DESIGNSYSTEM.md)。
 
-## Visual design system
-Light scheme (dark scheme: derive M3-consistent tonal equivalents):
-- primary `#3451C7`, onPrimary `#FFFFFF`, primaryContainer `#DDE2FF`, onPrimaryContainer `#0B1A5E`
-- secondaryContainer `#E1E2F3`, onSecondaryContainer `#1A1D2E`
-- background/surface `#F8F9FD`, surfaceContainerLowest `#FFFFFF`, surfaceContainerLow `#F2F3F9`,
-  surfaceContainer `#ECEDF4`, surfaceContainerHigh `#E6E7EF`, onSurface `#1A1C22`,
-  onSurfaceVariant `#454852`, muted text `#5E616C`, outline `#757885`, outlineVariant `#C5C7D2`, divider `#E1E3EC`
-- error `#B3261E`, errorContainer `#FFDAD6`, onErrorContainer `#410E0B`
-- extended: warning container `#FFE1BF` / on `#5C3300` (public-read, metered network), success container
-  `#C9F0DA` / on `#00391F` (tint `#1C6B4A`), archive container `#CDEBFA` / on `#003548`
-- file-type tiles: folder `#DDE2FF`/`#3451C7`; pdf & docs `#FFDAD6`/`#B3261E`; code & text `#C9F0DA`/`#1C6B4A`;
-  archive `#E1E2F3`/`#454852`; video dark tile `#2B2F3A` with white play glyph; images show the thumbnail.
-- Type: system sans (Roboto + Noto Sans CJK on device); paths/keys/numbers in monospace.
-  Title 22, body 16, secondary 14, caption 13, label 12.
-- Shapes: chips 8dp, cards 16–20dp, list thumbnails 10dp, bottom sheets & dialogs 28dp, FAB 16dp, pills full.
-- Icons: thin stroke icons (1.8 stroke on 24 grid), drawn as `ImageVector`s in `YunxiaIcons` — no
-  material-icons-extended dependency.
-- Badges only for exceptions: storage class badge only when not Standard (低频 / 归档 · 需解冻),
-  ACL badge only for 公共读 / 公共读写.
+## 颜色和排版
 
-## Screen specs
-1. **Welcome**: app mark (bucket glyph on primary rounded square), headline 「把 OSS 装进口袋」, sub
-   「像用手机文件夹一样，浏览、上传、预览和分享你的阿里云 OSS 文件。」, three feature rows with tonal
-   icon tiles, green security note (RAM sub-account, keys encrypted on device, no own server) with link
-   「怎么创建子账号」 (opens https://help.aliyun.com/zh/ram/user-guide/create-a-ram-user ), bottom buttons
-   「添加阿里云账号」(filled) and 「我有 STS 临时凭证」(text).
-2. **Add account**: top bar 「添加账号」 + 帮助; segmented AccessKey | STS 临时凭证; outlined fields:
-   账号名称（可选）, AccessKey ID (mono, paste button), AccessKey Secret (password, eye + paste,
-   helper 「本页禁止截屏；粘贴后会清空剪贴板」), Security Token (STS only, helper about expiry),
-   地域 dropdown default 「自动检测（推荐）」 with helper; 高级选项 row (传输加速, 只访问指定 Bucket → bucket
-   name + region inputs); connection result card (success: 「连接成功，找到 N 个 Bucket」 + chips 列出 Bucket ✓ /
-   读取对象 ✓ / N 个地域 / 本机时间偏差 N 秒，已校准; failure: UiError). Bottom: 重新测试 (outlined) +
-   保存并进入 (filled; enabled after a successful test). FLAG_SECURE on this screen.
-3. **Buckets (home)**: pill search bar 「搜索 Bucket 或最近文件」 with account avatar (initial, colour by
-   colorIndex) opening an account-switcher bottom sheet (accounts, ✓ current, STS expiry text, 添加账号,
-   管理账号); 「常用位置」 horizontal cards (folder icon, label, bucket name) + 编辑; 「全部 Bucket N」 with sort
-   button; region group headers (e.g. 华东1（杭州）) — map region ids to Chinese names; rows: tonal bucket
-   tile, name, 「48.6 GB · 12,904 个文件」 when stat known, exception badges. Pull to refresh. Empty / error states.
-4. **Browser (folder)**: top bar back + folder name + search + more; breadcrumb chips (bucket glyph + name,
-   chevrons, current crumb highlighted primaryContainer; long-press → editable oss:// path field);
-   filter chips 全部/图片/视频/文档 + sort + list/grid toggle; folders first (tile, name, chevron); file rows
-   72dp (44dp thumb/tile, name ellipsized, 「1.8 MB · 12-08 21:14」, badges), trailing more button → detail
-   sheet; in-progress uploads into this folder appear inline with progress + pause; extended FAB 「上传」
-   (primaryContainer). Long-press → selection mode: top bar 「已选 N 项」+「共 X MB」, select-all; bottom action
-   bar 下载 / 复制链接 / 移动到 / 删除 (error colour) / 更多; drag to extend selection. Grid mode: 3 columns,
-   2dp gaps, date section headers 「12月8日 周一」, selected tile insets 10dp with rounded corners + check.
-   Detail sheet: 64dp thumb, name, 「1.8 MB · JPEG · 2560 × 1440」; four round actions 预览 / 分享链接 (filled
-   primary) / 下载 / 复制路径; chip row 重命名 / 移动到 / 复制到 / 删除; 属性 list: 路径 (mono, copy),
-   访问权限 (inherited; public-read warning text), 公开地址 (public buckets, copy), 存储类型, 修改时间,
-   类型, ETag, 元数据. Delete dialog: icon, 「永久删除 N 个对象？」, body with size and 「删除后无法恢复」,
-   list of what is deleted; when > 100 objects require typing the number to enable 删除 (error filled).
-   Downloads above the threshold / on metered network ask first with the size.
-5. **Upload sheet**: handle; 「上传到」 + mono path + 更改; 4 source tiles 照片和视频 / 文件 / 拍照 / 新建文件夹
-   (Photo Picker, OpenMultipleDocuments, TakePicture into cache FileProvider — no storage permission); divider;
-   文件命名 chips 保留原名/时间戳/随机串 with live preview 「IMG_2041.heic → 20261210-143052.heic」;
-   rows 同名文件 (自动加序号/覆盖/跳过), 存储类型, 上传前压缩图片 switch; 「上传完成后复制链接」 chips
-   URL/Markdown/HTML/不复制; footnote about the system photo picker. Choices persist to settings.
-6. **Share link**: top bar 分享链接 + file name; segmented 限时签名链接 | 公开地址 (public option only for
-   public-read buckets) with hint; 有效期 chips 1 小时 / 1 天 / 7 天 / 自定义 (capped by
-   `maxShareExpirySeconds()`); 格式 chips URL/Markdown/HTML; 域名 row; link box (mono, 4 lines max) + expiry
-   line (clock icon, 「明天 14:30 过期」 / 「永久有效 · 任何人都能访问」 in warning colour); QR code (zxing) +
-   「保存二维码图片」; bottom 分享到… (outlined, system share) + 复制链接 (filled).
-7. **Preview**: dark (#0E0F12) full screen, gradient top bar with name + 「1 / 14 · 12月8日 21:14」 + info;
-   image shown from the thumbnail-size processed URL first with pill 「预览图 412 KB」 + 「查看原图 1.8 MB」;
-   pinch zoom; swipe between images in the folder; filmstrip; bottom actions 分享链接 / 下载 / 重命名 / 删除.
-   Video/audio via Media3 with presigned URL; text (monospace, ≤512 KB); PDF downloaded to cache and rendered
-   with PdfRenderer; other types → message + 下载.
-8. **Transfers**: title 传输 + 全部暂停; tabs 进行中 N / 已完成 / 失败 N (error badge); metered-network banner
-   (warning container) when big downloads wait for Wi-Fi; rows: direction circle (upload primary tonal,
-   download neutral), name, mono 「→ bucket/prefix/」, progress bar, 「62% · 2.1 / 3.4 MB · 1.2 MB/s · 还剩 3 秒」
-   (multipart: 「分片 74 / 320」), pause/resume; waiting rows 「等待 Wi-Fi」 + 立即下载; finished rows with
-   复制链接 / 打开 / 查看; failed rows with reason + 重试 (retryable) or 查看原因 (shows UiError with
-   suggested policy, copy button, 打开 RAM 控制台 https://ram.console.aliyun.com ).
-9. **Error state (AccessDenied)**: lock icon in errorContainer circle, title 「没有写入这个目录的权限」, explanation
-   naming the missing action, policy JSON card with 复制, request id (copyable), 重试 + 打开 RAM 控制台.
-10. **Settings**: account card (avatar, 账号管理, 「2 个账号 · 当前：个人博客」); sections 安全 (指纹解锁 switch,
-    离开后自动锁定 value), 传输 (大文件只在 Wi-Fi 下载 switch with 「超过 200 MB 时等待 Wi-Fi」, 同时传输,
-    下载位置 「Download/云匣」), 流量与费用 (显示缩略图 switch 「通过 OSS 图片处理生成，每张约 10 KB 外网流量」,
-    下载前提醒流量 500 MB), 分享 (默认有效期, 自定义域名), 外观 (主题 跟随系统/浅色/深色, 动态取色), 关于 (版本).
-11. **Bottom navigation** (app): 存储 / 传输 (badge = running count) / 设置; shown on Buckets, Browser,
-    Transfers, Settings.
+| 用途 | 浅色 | 深色 |
+| --- | --- | --- |
+| 画布 | `#FFFFFF` | `#101011` |
+| 浅层表面 | `#F5F5F7` | `#202022` |
+| 正文 | 黑色 | 白色 |
+| 主操作及选中状态 | `#0068ED` | `#78B2FF` |
 
-## Copy
-Say 文件夹 not 前缀, 链接 not 签名 URL. Explain errors as cause + next step; codes in small text.
-Concrete numbers, not 「大量」. Sizes: 1.8 MB / 248 MB / 1.2 GB (1024-based, one decimal under 100).
-Dates: today 「今天 21:14」, this year 「12-08 21:14」, older 「2025-12-31」.
+- 主要文字使用完整对比度。次要文字使用正文色 55% 不透明度，分隔线使用 10%。文件类型、头像和提示使用中性表面。异常状态用图标、文字和明确的下一步表达。
+- 默认使用内置 Inter，中文沿用 Android 字体回退。数字使用 `tnum`。页面标题 31/40 sp，工具栏标题 21/28 sp，正文 16/24 sp，次级信息 14/20 sp，说明 13/18 sp。路径和代码按需采用等宽字体。
+- 水平边距通常为 24 dp，触控目标至少 48 dp。主动作与当前选择使用单一强调色。优先使用留白和细分隔线，避免重阴影、嵌套卡片和无含义的小标签。用户可在 Android 12 及以上主动开启系统动态取色。
+- 统一减速曲线 `cubic-bezier(0.22, 1, 0.36, 1)`。空间图可滑动或点按，拖动距离有上限，松开后回到稳定位置。预览内容上避免遮挡正文的常驻工具。
+
+## 窗口和导航
+
+- 竖屏主导航为「存储 / 传输 / 设置」。导航区域避开系统手势条和三键栏。传输优先提示待处理任务数。短横屏在左侧显示导航栏，给文件列表保留垂直空间。
+- 独立搜索、预览、分享、账号和记录管理使用返回导航。多选及键盘弹出时隐藏底栏。Android 返回键优先关闭对话框或选择状态。
+- 窗口变窄或字体放大时，将文件信息与设置值下移。分段按钮按文字宽度分配可用空间，必要时分行。模态页面保留可滚动内容和可见主操作，避免固定高度截断文字。
+
+## 主要交互
+
+| 页面 | 操作和反馈 |
+| --- | --- |
+| 欢迎和接入 | 支持 AccessKey 和 STS。先选「指定空间」或「自动发现」。列举全部空间失败后保留输入，直接改用指定空间。凭证页禁止截屏，修改连接参数后需重新测试。 |
+| 存储 | 当前空间图是唯一大幅视觉元素。左右滑动或点空间名切换。列表上滑收起空间信息。首页切换「全部文件 / 常用」，单空间隐藏分页点。切换账号后使用独立导航状态。 |
+| 文件夹 | 面包屑定位，提供文件数量、排序、类型筛选和列表或网格切换。长按进入多选。更多操作按行排列，属性可展开。永久删除先展示影响范围，大批量删除需确认数量。 |
+| 搜索 | 未输入时展示最近打开、访问目录、搜索历史和常用。输入后分开呈现「本机最近」和「当前目录」。后者只匹配相对路径开头。无结果时提供实际可用的路径示例或切换目录，网络异常单独重试。 |
+| 预览 | PDF 显示页码，支持跳页和缩放。Markdown 支持章节目录和源码。再次打开时恢复阅读位置，检测到版本变化时先让用户选择。可查看所在目录。失效收藏可移出常用，离线不自动移除。 |
+| 上传 | 相册、拍照、系统文件和外部分享进入统一确认页。核对文件数、账号、空间、目录，可取消或重新勾选。更换账号先展示变更提示，确认后再切换。短屏在主按钮上方保留目标摘要。 |
+| 传输 | 同批文件保留选择顺序，按进度和结果分组。区分等待网络、等待 Wi-Fi、暂停、失败、完成。仅重试失败项。移动或重命名先显示入队，复制后删除原件受阻时显示两处位置，需明确选择重试删除或保留两份。 |
+| 分享 | 文件权限、链接类型和到期时间分开显示。公开文件提示限时链接过期后公开地址仍可能可用。未知权限仅提供限时链接和重试。切换 URL、Markdown 或 HTML 格式不会改变权限。 |
+| 设置 | 提供账号与空间、浏览与阅读、传输与分享、隐私与安全入口。暂停隐藏历史并停止新增，清空仅影响当前账号，不删除收藏和云端文件。 |
+
+## 验收要点
+
+1. 在标准竖屏、320 dp 窄屏和短横屏检查首屏与列表末尾。放大系统字体，检查触控区域、有效期、长路径、按钮和键盘。
+2. 从列表进入预览，返回检查目录、位置、筛选和搜索词。再次进入核对页码或阅读进度。
+3. 验证权限未知、拒绝列举、断网和失效收藏。错误文案说明原因及下一步，避免将请求失败显示成空目录。
+4. 用隔离样本验证多账号上传、重启恢复、部分成功以及源文件变更。凭证、完整签名和可访问的私有链接不得出现在测试报告中。

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,6 +48,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -55,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,8 +71,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yunxia.core.data.ErrorKind
@@ -81,7 +83,6 @@ import app.yunxia.core.data.SortOrder
 import app.yunxia.core.data.TransferTask
 import app.yunxia.core.designsystem.LocalAppChrome
 import app.yunxia.core.designsystem.component.Breadcrumbs
-import app.yunxia.core.designsystem.component.ChoiceChipRow
 import app.yunxia.core.designsystem.component.EmptyState
 import app.yunxia.core.designsystem.component.ErrorPanel
 import app.yunxia.core.designsystem.component.GalleryHeader
@@ -94,6 +95,7 @@ import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.lazy.grid.items as gridItems
 
 /** Every callback the browser UI can raise; defaults are no-ops so previews stay trivial. */
 class BrowserActions(
@@ -108,7 +110,12 @@ class BrowserActions(
     val onSetFilter: (TypeFilter) -> Unit = {},
     val onSetSort: (SortOrder) -> Unit = {},
     val onSetViewMode: (ViewMode) -> Unit = {},
-    val onSearchActive: (Boolean) -> Unit = {},
+    val onSearch: () -> Unit = {},
+    val onSubmitSearch: () -> Unit = {},
+    val onManageHistory: () -> Unit = {},
+    val onClearHistory: () -> Unit = {},
+    val onChooseScope: () -> Unit = {},
+    val onOpenRecent: (Location, String) -> Unit = { _, _ -> },
     val onQuery: (String) -> Unit = {},
     val onToggleSelection: (String) -> Unit = {},
     val onSetSelection: (Set<String>) -> Unit = {},
@@ -119,8 +126,8 @@ class BrowserActions(
     val onRetryDetail: () -> Unit = {},
     val onShowNewFolder: () -> Unit = {},
     val onCreateFolder: (String) -> Unit = {},
-    val onShowRename: (FileItem.File) -> Unit = {},
-    val onRename: (FileItem.File, String) -> Unit = { _, _ -> },
+    val onShowRename: (FileItem) -> Unit = {},
+    val onRename: (FileItem, String) -> Unit = { _, _ -> },
     val onDeleteSelection: () -> Unit = {},
     val onDelete: (List<FileItem>) -> Unit = {},
     val onConfirmDelete: () -> Unit = {},
@@ -150,25 +157,23 @@ internal fun BrowserContent(
     actions: BrowserActions,
     thumbnails: ThumbnailSource?,
     snackbarHostState: SnackbarHostState,
-    home: StorageHome? = null,
     modifier: Modifier = Modifier,
+    home: StorageHome? = null,
 ) {
     val chrome = LocalAppChrome.current
     LaunchedEffect(state.selectionMode) { chrome.bottomBarHidden = state.selectionMode }
     DisposableEffect(Unit) { onDispose { chrome.bottomBarHidden = false } }
 
-    BackHandler(enabled = state.selectionMode || state.searchActive) {
-        if (state.selectionMode) actions.onClearSelection() else actions.onSearchActive(false)
-    }
+    BackHandler(enabled = state.selectionMode) { actions.onClearSelection() }
 
-    val listState = rememberLazyListState()
+    val listState = key(state.query, state.searchLocation) { rememberLazyListState() }
     val gridState = rememberLazyGridState()
     val dragState = remember { DragSelectState() }
     var pathEditOpen by remember { mutableStateOf(false) }
     val now = remember { System.currentTimeMillis() }
 
     var shortcuts by rememberSaveable { mutableStateOf(false) }
-    val compact = LocalConfiguration.current.screenHeightDp < 510
+    val compact = LocalWindowInfo.current.containerDpSize.height < 510.dp
     val showHome = home != null && !state.searchActive && !state.selectionMode
     val showingFavorites = showHome && shortcuts
     BackHandler(enabled = showingFavorites) { shortcuts = false }
@@ -184,7 +189,7 @@ internal fun BrowserContent(
     }
 
     Scaffold(
-        modifier = modifier,
+        modifier = if (state.searchActive && !state.selectionMode) modifier.navigationBarsPadding() else modifier,
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             when {
@@ -195,11 +200,11 @@ internal fun BrowserContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f)) { SpaceHero(home, 0.dp) }
-                    IconButton(onClick = { actions.onSearchActive(true) }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
+                    IconButton(onClick = { actions.onSearch() }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
                     AddMenu(actions)
                 }
                 home != null -> GalleryHeader("云匣", Modifier.windowInsetsPaddingTop()) {
-                    IconButton(onClick = { actions.onSearchActive(true) }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
+                    IconButton(onClick = { actions.onSearch() }) { Icon(YunxiaIcons.Search, "搜索当前空间") }
                     AddMenu(actions)
                 }
                 else -> NormalTopBar(state, actions)
@@ -217,7 +222,7 @@ internal fun BrowserContent(
                 else ((maxHeight - 330.dp) * .7f).coerceIn(84.dp, 193.dp)
             val limit = with(density) { maxArt.toPx() }
             // Keep the space selector reachable while giving long directories room to scroll.
-            var collapsed by remember(limit) { mutableFloatStateOf(0f) }
+            var collapsed by rememberSaveable(limit) { mutableFloatStateOf(0f) }
             val collapse = remember(limit) {
                 object : NestedScrollConnection {
                     private fun move(dy: Float): Offset {
@@ -244,11 +249,11 @@ internal fun BrowserContent(
                         modifier = Modifier.padding(vertical = 4.dp),
                     )
                 }
-                if (!state.selectionMode) FilterBar(state, actions, showHome, showingFavorites) {
+                if (!state.searchActive && !state.selectionMode) FilterBar(state, actions, showHome, showingFavorites) {
                     shortcuts = it
                     collapsed = 0f
                 }
-                if (!showingFavorites && showPartialSortHint(state.sort, state.hasMore) && !state.initialLoading) {
+                if (!state.searchActive && !showingFavorites && showPartialSortHint(state.sort, state.hasMore) && !state.initialLoading) {
                     InfoBanner(
                         icon = YunxiaIcons.Info,
                         text = partialSortHint(state.sort, state.loadedCount),
@@ -266,6 +271,9 @@ internal fun BrowserContent(
                     Box(Modifier.fillMaxSize().then(if (showHome) Modifier.nestedScroll(collapse) else Modifier)) {
                         if (showingFavorites) {
                             ShortcutList(home, actions) { shortcuts = false }
+                        } else if (state.searchActive) {
+                            val thumbPx = with(density) { 44.dp.roundToPx() }
+                            FileList(state, actions, thumbnails.takeIf { state.showThumbnails }, thumbPx, listState, dragState)
                         } else BrowserBody(state, actions, thumbnails, listState, gridState, dragState, now)
                     }
                 }
@@ -301,12 +309,17 @@ private fun BrowserBody(
         ((cell + 63) / 64) * 64
     }
     val thumbs = if (state.showThumbnails) thumbnails else null
-    val q = state.query.trim()
-
-    val showSkeleton = state.initialLoading || (state.searchActive && state.searching && state.items.isEmpty())
+    val showSkeleton = state.initialLoading
     when {
         showSkeleton -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { SkeletonRow(count = 9) }
-        state.error != null && state.items.isEmpty() && !state.searchActive -> Box(Modifier.fillMaxSize()) {
+        state.isFavorite && state.missingFolder && state.items.isEmpty() -> ScrollableCenter {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(YunxiaIcons.Folder, "原路径已失效", "文件夹可能已移动或删除。常用记录仍会保留。",
+                    action = YxAction("查看上级目录") { actions.onNavigate(state.location.parent ?: Location(state.location.bucket)) })
+                TextButton(onClick = { actions.onToggleFavorite(state.location) }) { Text("移出常用") }
+            }
+        }
+        state.error != null && state.items.isEmpty() -> Box(Modifier.fillMaxSize()) {
             val e = state.error
             ErrorPanel(
                 title = e.title,
@@ -319,14 +332,12 @@ private fun BrowserBody(
                 icon = if (e.kind == ErrorKind.AccessDenied) YunxiaIcons.Lock else YunxiaIcons.Warning,
             )
         }
-        state.searchActive && q.isEmpty() -> ScrollableCenter {
-            EmptyState(
-                YunxiaIcons.Search, "搜索「${state.location.displayName}」",
-                "输入文件名开头的几个字，会在这个文件夹和它的子文件夹里查找。",
+        state.items.isEmpty() && state.uploads.isEmpty() && state.hasMore -> ScrollableCenter {
+            if (state.loadingMore) LoadingFooter(true, actions.onLoadMore)
+            else EmptyState(
+                YunxiaIcons.Filter, "已加载的文件中没有匹配项", "当前目录还有文件尚未加载。",
+                action = YxAction("加载更多", actions.onLoadMore),
             )
-        }
-        state.searchActive && state.items.isEmpty() -> ScrollableCenter {
-            EmptyState(YunxiaIcons.Search, "没有找到「$q」", "试试文件名开头的几个字，搜索只匹配文件名的开头。")
         }
         state.items.isEmpty() && state.uploads.isEmpty() -> ScrollableCenter {
             if (state.filter != TypeFilter.All) {
@@ -384,6 +395,7 @@ private fun FileList(
         ),
         contentPadding = PaddingValues(bottom = 12.dp),
     ) {
+        if (state.searchActive) searchSections(state, actions)
         items(state.uploads, key = { "u:" + it.id }) { task ->
             UploadRow(task, onPauseResume = { actions.onPauseResume(task) })
         }
@@ -404,18 +416,19 @@ private fun FileList(
                     item, selected, state.selectionMode, click,
                     favorite = item.location in state.favoriteLocations,
                     onFavorite = { actions.onToggleFavorite(item.location) },
-                    subtitle = if (state.searchActive) item.location.prefix.removePrefix(state.location.prefix).trimEnd('/').substringBeforeLast('/', "").takeIf { it.isNotEmpty() } else null,
+                    actions = actions,
+                    subtitle = if (state.searchActive) item.location.prefix.removePrefix(state.searchLocation.prefix).trimEnd('/').substringBeforeLast('/', "").takeIf { it.isNotEmpty() } else null,
                 )
                 is FileItem.File -> FileRow(
                     file = item, thumbnails = thumbnails, thumbPx = thumbPx,
                     selected = selected, selectionMode = state.selectionMode,
                     onClick = click, onMore = { actions.onOpenDetail(item) },
-                    parentPath = if (state.searchActive) item.key.removePrefix(state.location.prefix).substringBeforeLast('/', "").takeIf { it.isNotEmpty() }?.let { "$it/" } else null,
+                    parentPath = if (state.searchActive) item.key.removePrefix(state.searchLocation.prefix).substringBeforeLast('/', "").takeIf { it.isNotEmpty() }?.let { "$it/" } else null,
                 )
             }
         }
         if (state.loadingMore || state.hasMore) {
-            item(key = "footer") { LoadingFooter() }
+            item(key = "footer") { LoadingFooter(state.loadingMore, actions.onLoadMore) }
         }
     }
 }
@@ -485,7 +498,7 @@ private fun FileGrid(
             }
         }
         if (state.loadingMore || state.hasMore) {
-            item(key = "footer", span = { GridItemSpan(maxLineSpan) }) { LoadingFooter() }
+            item(key = "footer", span = { GridItemSpan(maxLineSpan) }) { LoadingFooter(state.loadingMore, actions.onLoadMore) }
         }
     }
 }
@@ -501,9 +514,10 @@ internal fun PrefetchOnScroll(snapshot: () -> Pair<Int?, Int>, enabled: Boolean,
 }
 
 @Composable
-internal fun LoadingFooter() {
-    Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+internal fun LoadingFooter(loading: Boolean, onLoadMore: () -> Unit) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+        if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        else TextButton(onClick = onLoadMore) { Text("加载更多") }
     }
 }
 
@@ -520,12 +534,13 @@ internal fun isPreviewable(file: FileItem.File): Boolean = when (file.kind) {
 private fun NormalTopBar(state: BrowserUiState, actions: BrowserActions) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
-        title = { Text(state.location.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(if (state.pickingShare) "选择要分享的文件" else state.location.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             IconButton(onClick = actions.onBack) { Icon(YunxiaIcons.Back, "返回") }
         },
         actions = {
-            IconButton(onClick = { actions.onSearchActive(true) }) { Icon(YunxiaIcons.Search, "在文件夹内搜索") }
+            IconButton(onClick = { actions.onSearch() }) { Icon(YunxiaIcons.Search, "在文件夹内搜索") }
+            if (state.pickingShare) return@TopAppBar
             AddMenu(actions)
             Box {
                 IconButton(onClick = { menu = true }) { Icon(YunxiaIcons.More, "更多") }
@@ -580,8 +595,15 @@ private fun SearchTopBar(state: BrowserUiState, actions: BrowserActions) {
         PillSearchField(
             value = state.query,
             onValueChange = actions.onQuery,
-            placeholder = "在「${state.location.displayName}」中搜索",
-            onClose = { actions.onSearchActive(false) },
+            placeholder = "搜索文件或路径",
+            autoFocus = false,
+            onSubmit = actions.onSubmitSearch,
+            onClose = actions.onBack,
+            trailing = {
+                IconButton(onClick = actions.onManageHistory) {
+                    Icon(YunxiaIcons.Settings, "管理本机记录", Modifier.size(21.dp))
+                }
+            },
         )
     }
 }
@@ -605,10 +627,19 @@ private fun FilterBar(
                 }
                 GalleryTab("常用", shortcuts) { onTab(true) }
             }
-        } else ChoiceChipRow(
-            options = TypeFilter.entries.map { it.label }, selected = state.filter.ordinal,
-            onSelect = { actions.onSetFilter(TypeFilter.entries[it]) }, modifier = Modifier.weight(1f),
-        )
+        } else {
+            val label = when {
+                state.filter != TypeFilter.All -> state.filter.label + "  ×"
+                state.initialLoading || state.error != null -> ""
+                state.hasMore -> "已加载 ${state.loadedCount} 项"
+                else -> "${state.loadedCount} 项"
+            }
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText,
+                modifier = Modifier.weight(1f).padding(start = 24.dp).then(
+                    if (state.filter == TypeFilter.All) Modifier
+                    else Modifier.clickable(onClickLabel = "清除筛选") { actions.onSetFilter(TypeFilter.All) }.padding(vertical = 12.dp)
+                ))
+        }
         if (shortcuts) return@Row
         Box {
             val dir = if (state.sort.ascending) "升序" else "降序"
@@ -616,16 +647,14 @@ private fun FilterBar(
                 Icon(YunxiaIcons.Sort, "筛选与排序：${sortFieldLabel(state.sort.field)}，$dir", tint = MaterialTheme.colorScheme.onSurface)
             }
             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                if (home) {
-                    TypeFilter.entries.forEach { type ->
-                        DropdownMenuItem(
-                            text = { Text(if (type == TypeFilter.All) "全部文件" else type.label) },
-                            trailingIcon = { if (state.filter == type) Icon(YunxiaIcons.Check, null, tint = MaterialTheme.colorScheme.primary) },
-                            onClick = { sortMenu = false; actions.onSetFilter(type) },
-                        )
-                    }
-                    HorizontalDivider()
+                TypeFilter.entries.forEach { type ->
+                    DropdownMenuItem(
+                        text = { Text(if (type == TypeFilter.All) "全部文件" else type.label) },
+                        trailingIcon = { if (state.filter == type) Icon(YunxiaIcons.Check, null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { sortMenu = false; actions.onSetFilter(type) },
+                    )
                 }
+                HorizontalDivider()
                 SortField.entries.forEach { field ->
                     val on = state.sort.field == field
                     DropdownMenuItem(
@@ -663,7 +692,7 @@ private fun SelectionActionBar(state: BrowserUiState, actions: BrowserActions) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
         Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars).height(64.dp).fillMaxWidth()) {
             BarAction(YunxiaIcons.Download, "下载", enabled = hasFile, onClick = actions.onDownloadSelection, modifier = Modifier.weight(1f))
-            BarAction(YunxiaIcons.Link, "复制链接", enabled = hasFile, onClick = actions.onCopyLinksSelection, modifier = Modifier.weight(1f))
+            BarAction(YunxiaIcons.Link, if (LocalDensity.current.fontScale > 1.18f) "链接" else "复制链接", enabled = hasFile, onClick = actions.onCopyLinksSelection, modifier = Modifier.weight(1f))
             BarAction(YunxiaIcons.FolderMove, "移动到", enabled = !state.busy, onClick = { actions.onPickSelection(true) }, modifier = Modifier.weight(1f))
             BarAction(YunxiaIcons.Trash, "删除", enabled = true, tint = MaterialTheme.colorScheme.error, onClick = actions.onDeleteSelection, modifier = Modifier.weight(1f))
             Box(Modifier.weight(1f)) {
@@ -675,6 +704,13 @@ private fun SelectionActionBar(state: BrowserUiState, actions: BrowserActions) {
                         enabled = onlyFiles,
                         onClick = { more = false; actions.onPickSelection(false) },
                     )
+                    selected.singleOrNull()?.let { item ->
+                        DropdownMenuItem(
+                            text = { Text("重命名") },
+                            leadingIcon = { Icon(YunxiaIcons.Edit, null) },
+                            onClick = { more = false; actions.onShowRename(item) },
+                        )
+                    }
                     if (singleFolder != null) {
                         val fav = singleFolder.location in state.favoriteLocations
                         DropdownMenuItem(

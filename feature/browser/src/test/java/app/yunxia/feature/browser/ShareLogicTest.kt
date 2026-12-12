@@ -7,13 +7,13 @@ import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.BucketStat
 import app.yunxia.core.oss.StorageClass
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 class ShareLogicTest {
     private val zone = ZoneOffset.UTC
@@ -52,7 +52,7 @@ class ShareLogicTest {
         assertEquals("今天 23:30 过期", describeExpiry(at(2026, 12, 10, 23, 30), now, zone))
         assertEquals("明天 14:30 过期", describeExpiry(at(2026, 12, 11, 14, 30), now, zone))
         assertEquals("12-17 21:00 过期", describeExpiry(at(2026, 12, 17, 21, 0), now, zone))
-        assertEquals("永久有效 · 任何人都能访问", describeExpiry(null, now, zone))
+        assertEquals("无固定期限", describeExpiry(null, now, zone))
     }
 
     @Test fun stsExpiryText() {

@@ -16,9 +16,11 @@ import app.yunxia.core.data.FileDetails
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.FileKinds
 import app.yunxia.core.data.FilePage
+import app.yunxia.core.data.HistoryRepository
 import app.yunxia.core.data.LinkFormatter
 import app.yunxia.core.data.Location
 import app.yunxia.core.data.ObjectRepository
+import app.yunxia.core.data.RenameResult
 import app.yunxia.core.data.SettingsRepository
 import app.yunxia.core.data.ShareLink
 import app.yunxia.core.data.ShareRequest
@@ -29,6 +31,7 @@ import app.yunxia.core.data.TransferTask
 import app.yunxia.core.data.UiError
 import app.yunxia.core.data.UploadItem
 import app.yunxia.core.data.UploadOptions
+import app.yunxia.core.data.internal.bucket.isPublic
 import app.yunxia.core.data.withFileFavorite
 import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
@@ -148,6 +151,7 @@ class FakeBucketRepository(buckets: List<BucketSummary> = FakeData.buckets) : Bu
     override val error = MutableStateFlow<UiError?>(null)
     override val favorites = MutableStateFlow(listOf(Favorite(FakeData.root, "照片 2026")))
     override suspend fun refresh() {}
+    override suspend fun spacesForUpload(accountId: String) = buckets.value
     override suspend fun addFavorite(location: Location, label: String) {
         favorites.update { list -> list.filterNot { it.fileKey == null && it.location == location } + Favorite(location, label) }
     }
@@ -160,29 +164,48 @@ class FakeBucketRepository(buckets: List<BucketSummary> = FakeData.buckets) : Bu
     }
 }
 
-class FakeObjectRepository(private val page: FilePage = FakeData.page) : ObjectRepository {
+class FakeObjectRepository(
+    private val page: FilePage = FakeData.page,
+    var fileAcl: Acl? = Acl.Private,
+) : ObjectRepository {
+    override suspend fun effectiveAcl(bucket: BucketRef, key: String): Acl? = fileAcl
     override suspend fun cachedPage(location: Location) = page
     override suspend fun listPage(location: Location, token: String?, pageSize: Int) = page
+    override suspend fun uploadPage(accountId: String, location: Location, token: String?) = listPage(location, token)
     override suspend fun search(location: Location, query: String, token: String?) =
-        FilePage(page.items.filter { it.name.startsWith(query, ignoreCase = true) }, null)
+        FilePage(page.items.filter {
+            val key = when (it) {
+                is FileItem.Folder -> it.location.prefix
+                is FileItem.File -> it.key
+            }
+            val q = query.trim().trimStart('/')
+            q.isNotEmpty() && key.startsWith(location.prefix + q)
+        }, null)
 
     override suspend fun details(bucket: BucketRef, key: String): FileDetails {
         val file = page.items.filterIsInstance<FileItem.File>().firstOrNull { it.key == key } ?: FakeData.file(key.substringAfterLast('/'), 1_887_436)
-        return FileDetails(file, "image/jpeg", "1234567890", emptyMap(), Acl.Private, null, 2560 to 1440)
+        val publicUrl = if (fileAcl.isPublic()) previewUrl(bucket, key).substringBefore('?') else null
+        return FileDetails(file, "image/jpeg", "1234567890", emptyMap(), fileAcl, publicUrl, 2560 to 1440)
     }
 
     override suspend fun createFolder(parent: Location, name: String) = parent.child(name)
     override suspend fun estimateDelete(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>) =
         DeleteEstimate(keys.size + folderPrefixes.size * 10L, 12_582_912, null)
     override suspend fun delete(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>): String? = null
-    override suspend fun rename(bucket: BucketRef, key: String, newName: String) = key.substringBeforeLast('/', "").let { if (it.isEmpty()) newName else "$it/$newName" }
+    override suspend fun rename(bucket: BucketRef, key: String, newName: String): RenameResult {
+        val path = key.trimEnd('/')
+        return RenameResult(path.take(path.lastIndexOf('/') + 1) + newName + if (key.endsWith('/')) "/" else "")
+    }
     override suspend fun move(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>, target: Location): String? = null
     override suspend fun copy(bucket: BucketRef, keys: List<String>, target: Location): String? = null
     override fun thumbnailUrl(file: FileItem.File, sizePx: Int): String? = null
     override fun thumbnailCacheKey(file: FileItem.File, sizePx: Int) = "${file.bucket.name}/${file.key}@${file.eTag.orEmpty()}#$sizePx"
     override fun previewUrl(bucket: BucketRef, key: String, process: String?) = "https://${bucket.name}.oss-${bucket.region}.aliyuncs.com/$key?x-oss-signature=fake"
     override suspend fun shareLink(bucket: BucketRef, key: String, request: ShareRequest): ShareLink {
-        val url = previewUrl(bucket, key)
+        val url = if (request.expirySeconds == null) {
+            check(fileAcl.isPublic())
+            previewUrl(bucket, key).substringBefore('?')
+        } else previewUrl(bucket, key)
         return ShareLink(url, LinkFormatter.format(url, key.substringAfterLast('/'), request.format),
             request.expirySeconds?.let { System.currentTimeMillis() + it * 1000 }, maxShareExpirySeconds())
     }
@@ -193,13 +216,17 @@ class FakeObjectRepository(private val page: FilePage = FakeData.page) : ObjectR
 class FakeTransferRepository(tasks: List<TransferTask> = FakeData.transfers) : TransferRepository {
     private val state = MutableStateFlow(tasks)
     override val tasks: Flow<List<TransferTask>> = state.asStateFlow()
-    override suspend fun enqueueUploads(items: List<UploadItem>, target: Location, options: UploadOptions) = items.map { it.uri }
+    override suspend fun enqueueUploads(items: List<UploadItem>, target: Location, options: UploadOptions, expectedAccountId: String?) = items.map { it.uri }
     override suspend fun enqueueDownload(file: FileItem.File) = file.key
     override fun shouldConfirmDownload(bytes: Long) = bytes >= 500L * 1024 * 1024
     private fun set(id: String, status: TransferStatus) = state.update { list -> list.map { if (it.id == id) it.copy(status = status) else it } }
     override suspend fun pause(id: String) = set(id, TransferStatus.Paused)
     override suspend fun resume(id: String) = set(id, TransferStatus.Queued)
     override suspend fun retry(id: String) = set(id, TransferStatus.Queued)
+    override suspend fun retrySourceDelete(id: String) = set(id, TransferStatus.Queued)
+    override suspend fun keepBoth(id: String) = state.update { list ->
+        list.map { if (it.id == id) it.copy(status = TransferStatus.Completed, pendingSourceDelete = false, keptBoth = true, error = null) else it }
+    }
     override suspend fun cancel(id: String) = set(id, TransferStatus.Cancelled)
     override suspend fun pauseAll() = state.update { l -> l.map { if (it.status == TransferStatus.Running) it.copy(status = TransferStatus.Paused) else it } }
     override suspend fun resumeAll() = state.update { l -> l.map { if (it.status == TransferStatus.Paused) it.copy(status = TransferStatus.Queued) else it } }
@@ -226,4 +253,5 @@ class FakeDataGraph(
     override val transfers: TransferRepository = FakeTransferRepository(),
     override val settings: SettingsRepository = FakeSettingsRepository(),
     override val appLock: AppLock = FakeAppLock(),
+    override val history: HistoryRepository = HistoryRepository(),
 ) : DataGraph

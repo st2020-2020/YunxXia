@@ -21,6 +21,7 @@ internal object OssActions {
     const val GET_BUCKET_LOCATION = "oss:GetBucketLocation"
     const val GET_BUCKET_INFO = "oss:GetBucketInfo"
     const val GET_BUCKET_ACL = "oss:GetBucketAcl"
+    const val GET_OBJECT_ACL = "oss:GetObjectAcl"
     const val GET_BUCKET_STAT = "oss:GetBucketStat"
     const val LIST_OBJECTS = "oss:ListObjects"
     const val GET_OBJECT = "oss:GetObject"

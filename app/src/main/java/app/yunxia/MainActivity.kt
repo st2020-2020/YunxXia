@@ -4,9 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
@@ -21,8 +21,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -30,26 +31,27 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import app.yunxia.core.data.LocalDataGraph
 import app.yunxia.core.data.ThemeMode
-import app.yunxia.core.data.UploadItem
 import app.yunxia.core.data.dataGraph
 import app.yunxia.core.designsystem.AppChrome
 import app.yunxia.core.designsystem.LocalAppChrome
 import app.yunxia.core.designsystem.theme.YunxiaTheme
+import app.yunxia.navigation.UploadCoordinator
 import app.yunxia.navigation.YunxiaRoot
 import app.yunxia.ui.LockScreen
 
 /** FragmentActivity because BiometricPrompt needs one. */
 class MainActivity : FragmentActivity() {
 
-    private var sharedItems by mutableStateOf<List<UploadItem>>(emptyList())
+    private val upload: UploadCoordinator by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) sharedItems = readShareIntent(intent)
+        if (savedInstanceState == null) receiveShare(intent)
 
         val graph = dataGraph
         setContent {
@@ -66,6 +68,9 @@ class MainActivity : FragmentActivity() {
                 bars.isAppearanceLightNavigationBars = !dark
             }
             val chrome = remember { AppChrome() }
+            val content = rememberSaveableStateHolder()
+            // A system picker can trigger auto-lock. Keep the review model while hiding all app content.
+            val uploadOwner = key(upload.session, upload.target != null) { rememberViewModelStoreOwner() }
             YunxiaTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
                 CompositionLocalProvider(
                     LocalDataGraph provides graph,
@@ -76,10 +81,9 @@ class MainActivity : FragmentActivity() {
                             if (locked) {
                                 LockScreen(onUnlock = ::showBiometricPrompt)
                             } else {
-                                YunxiaRoot(
-                                    sharedItems = sharedItems,
-                                    onSharedItemsConsumed = { sharedItems = emptyList() },
-                                )
+                                content.SaveableStateProvider("unlocked") {
+                                    YunxiaRoot(upload, uploadOwner)
+                                }
                             }
                         }
                     }
@@ -90,8 +94,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val items = readShareIntent(intent)
-        if (items.isNotEmpty()) sharedItems = items
+        receiveShare(intent)
     }
 
     private fun showBiometricPrompt() {
@@ -113,28 +116,15 @@ class MainActivity : FragmentActivity() {
     }
 
     /** Files shared from other apps ("分享 → 云匣"). */
-    private fun readShareIntent(intent: Intent?): List<UploadItem> {
-        if (intent == null) return emptyList()
-        val uris: List<Uri> = when (intent.action) {
+    private fun receiveShare(intent: Intent?) {
+        if (intent == null) return
+        val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(intent.streamExtra())
             Intent.ACTION_SEND_MULTIPLE -> intent.streamListExtra()
-            else -> emptyList()
+            else -> return
         }
-        return uris.mapNotNull { uri -> describe(uri, intent.type) }
+        upload.receive(this, uris, intent.type)
     }
-
-    private fun describe(uri: Uri, fallbackType: String?): UploadItem? = runCatching {
-        var name = uri.lastPathSegment ?: "file"
-        var size = -1L
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
-            ?.use { c ->
-                if (c.moveToFirst()) {
-                    c.getString(0)?.let { name = it }
-                    if (!c.isNull(1)) size = c.getLong(1)
-                }
-            }
-        UploadItem(uri.toString(), name, size, contentResolver.getType(uri) ?: fallbackType)
-    }.getOrNull()
 
     @Suppress("DEPRECATION")
     private fun Intent.streamExtra(): Uri? =

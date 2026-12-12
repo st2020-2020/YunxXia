@@ -106,6 +106,8 @@ class OssMappersTest {
         assertEquals(Acl.PublicRead, OssMappers.acl("public-read"))
         assertEquals(Acl.PublicReadWrite, OssMappers.acl("public-read-write"))
         assertEquals(Acl.Private, OssMappers.acl("private"))
+        assertEquals(Acl.Default, OssMappers.acl("default"))
+        assertEquals(Acl.Unknown, OssMappers.acl("unsupported"))
         assertEquals(Acl.Unknown, OssMappers.acl(null))
     }
 

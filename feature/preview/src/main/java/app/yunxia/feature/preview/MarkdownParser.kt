@@ -47,15 +47,29 @@ internal object MarkdownParser {
     private val STANDALONE_IMAGE = Regex("""^\s*!\[([^\]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
     private val TABLE_SEP = Regex("""^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$""")
 
-    fun parse(markdown: String): List<MdBlock> {
+    /** [sourceLines] receives the start of each block in the chunked source view. */
+    fun parse(markdown: String, sourceLines: MutableList<Int>? = null): List<MdBlock> {
         val rawLines = markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         val blocks = ArrayList<MdBlock>()
+        var sourceIndex = 0
+        var chunks = 0
         var i = 0
         while (i < rawLines.size) {
             val line = rawLines[i]
             if (line.isBlank()) {
                 i++
                 continue
+            }
+
+            val start = i
+            fun add(block: MdBlock) {
+                blocks.add(block)
+                if (sourceLines == null) return
+                while (sourceIndex < start) {
+                    val length = rawLines[sourceIndex++].length
+                    chunks += ((length - 1) / MAX_LINE_CHARS) + 1
+                }
+                sourceLines.add(chunks)
             }
 
             // 1. Fenced code block
@@ -75,21 +89,21 @@ internal object MarkdownParser {
                     codeLines += rawLines[i]
                     i++
                 }
-                blocks += MdBlock.CodeBlock(lang, codeLines.joinToString("\n"))
+                add(MdBlock.CodeBlock(lang, codeLines.joinToString("\n")))
                 continue
             }
 
             // 2. Heading
             val heading = HEADING.matchEntire(line.trimStart())
             if (heading != null) {
-                blocks += MdBlock.Heading(heading.groupValues[1].length, parseInlines(heading.groupValues[2]))
+                add(MdBlock.Heading(heading.groupValues[1].length, parseInlines(heading.groupValues[2])))
                 i++
                 continue
             }
 
             // 3. Divider
             if (DIVIDER.matches(line)) {
-                blocks += MdBlock.Divider
+                add(MdBlock.Divider)
                 i++
                 continue
             }
@@ -97,7 +111,7 @@ internal object MarkdownParser {
             // 4. Standalone image
             val img = STANDALONE_IMAGE.matchEntire(line)
             if (img != null) {
-                blocks += MdBlock.Image(img.groupValues[1].trim(), img.groupValues[2].trim())
+                add(MdBlock.Image(img.groupValues[1].trim(), img.groupValues[2].trim()))
                 i++
                 continue
             }
@@ -110,7 +124,7 @@ internal object MarkdownParser {
                     if (stripped.isNotBlank()) quoteLines += parseInlines(stripped)
                     i++
                 }
-                if (quoteLines.isNotEmpty()) blocks += MdBlock.Quote(quoteLines)
+                if (quoteLines.isNotEmpty()) add(MdBlock.Quote(quoteLines))
                 continue
             }
 
@@ -125,7 +139,7 @@ internal object MarkdownParser {
                     rows += padded
                     i++
                 }
-                blocks += MdBlock.Table(headers, rows)
+                add(MdBlock.Table(headers, rows))
                 continue
             }
 
@@ -134,21 +148,21 @@ internal object MarkdownParser {
             if (task != null) {
                 val indent = task.groupValues[1].length / 2
                 val checked = task.groupValues[2].equals("x", ignoreCase = true)
-                blocks += MdBlock.ListItem(false, null, checked, indent, parseInlines(task.groupValues[3]))
+                add(MdBlock.ListItem(false, null, checked, indent, parseInlines(task.groupValues[3])))
                 i++
                 continue
             }
             val ul = UNORDERED_ITEM.matchEntire(line)
             if (ul != null) {
                 val indent = ul.groupValues[1].length / 2
-                blocks += MdBlock.ListItem(false, null, null, indent, parseInlines(ul.groupValues[2]))
+                add(MdBlock.ListItem(false, null, null, indent, parseInlines(ul.groupValues[2])))
                 i++
                 continue
             }
             val ol = ORDERED_ITEM.matchEntire(line)
             if (ol != null) {
                 val indent = ol.groupValues[1].length / 2
-                blocks += MdBlock.ListItem(true, ol.groupValues[2].toIntOrNull() ?: 1, null, indent, parseInlines(ol.groupValues[3]))
+                add(MdBlock.ListItem(true, ol.groupValues[2].toIntOrNull() ?: 1, null, indent, parseInlines(ol.groupValues[3])))
                 i++
                 continue
             }
@@ -162,7 +176,7 @@ internal object MarkdownParser {
                 para.append(' ').append(next.trim())
                 i++
             }
-            blocks += MdBlock.Paragraph(parseInlines(para.toString()))
+            add(MdBlock.Paragraph(parseInlines(para.toString())))
         }
         return blocks
     }

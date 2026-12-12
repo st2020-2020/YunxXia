@@ -1,6 +1,7 @@
 package app.yunxia.feature.preview
 
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -18,10 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import app.yunxia.core.designsystem.component.GalleryEase
 import kotlinx.coroutines.launch
 
 /** Scale + translation of a zoomable surface; pivot is the surface centre. */
@@ -43,12 +45,12 @@ internal class ZoomState(private val maxScale: Float = 5f) {
         offsetY = 0f
     }
 
-    /** Applies a pinch/pan step; [centroid] is in surface coordinates. */
-    fun transform(zoom: Float, centroid: Offset, pan: Offset, verticalPan: Boolean) {
+    /** Return the remaining vertical drag once the edge of the zoomed surface is reached. */
+    fun transform(zoom: Float, centroid: Offset, pan: Offset): Float {
         val newScale = (scale * zoom).coerceIn(1f, maxScale)
         if (newScale <= 1f) {
             reset()
-            return
+            return 0f
         }
         val ratio = newScale / scale
         val cx = centroid.x - size.width / 2f
@@ -56,12 +58,16 @@ internal class ZoomState(private val maxScale: Float = 5f) {
         val maxX = size.width * (newScale - 1f) / 2f
         val maxY = size.height * (newScale - 1f) / 2f
         offsetX = ((offsetX - cx) * ratio + cx + pan.x).coerceIn(-maxX, maxX)
-        offsetY = if (verticalPan) ((offsetY - cy) * ratio + cy + pan.y).coerceIn(-maxY, maxY) else 0f
+        val y = (offsetY - cy) * ratio + cy + pan.y
+        offsetY = y.coerceIn(-maxY, maxY)
         scale = newScale
+        return y - offsetY
     }
 
-    suspend fun animateScaleTo(target: Float, centroid: Offset, verticalPan: Boolean) {
-        animate(scale, target) { v, _ -> transform(v / scale, centroid, Offset.Zero, verticalPan) }
+    suspend fun animateScaleTo(target: Float, centroid: Offset) {
+        animate(scale, target, animationSpec = tween(260, easing = GalleryEase)) { v, _ ->
+            transform(v / scale, centroid, Offset.Zero)
+        }
     }
 }
 
@@ -70,8 +76,8 @@ internal fun rememberZoomState(): ZoomState = remember { ZoomState() }
 
 /**
  * Pinch-to-zoom, double-tap zoom and pan. Single-finger drags are only consumed while zoomed, so a
- * parent pager still swipes at 1x. With [onVerticalPan] the vertical pan is forwarded (e.g. to a
- * list) instead of moving the content, which lets a zoomed document keep scrolling.
+ * parent pager still swipes at 1x. A document can forward remaining motion to its list through
+ * [onVerticalPan], keeping the top of page one and the bottom of the last page reachable.
  */
 @Composable
 internal fun Modifier.zoomable(
@@ -89,7 +95,7 @@ internal fun Modifier.zoomable(
                 onTap = { tap() },
                 onDoubleTap = { p ->
                     scope.launch {
-                        state.animateScaleTo(if (state.isZoomed) 1f else 2.5f, p, vertical == null)
+                        state.animateScaleTo(if (state.isZoomed) 1f else 2.5f, p)
                     }
                 },
             )
@@ -103,15 +109,11 @@ internal fun Modifier.zoomable(
                         val multi = event.changes.count { it.pressed } > 1
                         if (multi || state.isZoomed) {
                             val centroid = event.calculateCentroid(useCurrent = false)
-                            var pan = event.calculatePan()
+                            val pan = event.calculatePan()
                             val zoom = event.calculateZoom()
-                            val forward = vertical
-                            if (forward != null) {
-                                forward(pan.y)
-                                pan = Offset(pan.x, 0f)
-                            }
                             if (centroid != Offset.Unspecified) {
-                                state.transform(zoom, centroid, pan, forward == null)
+                                val rest = state.transform(zoom, centroid, pan)
+                                if (rest != 0f) vertical?.invoke(rest)
                             }
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }

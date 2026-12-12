@@ -1,10 +1,10 @@
 package app.yunxia.feature.transfer
 
+import app.yunxia.core.data.ErrorKind
 import app.yunxia.core.data.TransferDirection
 import app.yunxia.core.data.TransferStatus
 import app.yunxia.core.data.TransferTask
 import app.yunxia.core.data.UiError
-import app.yunxia.core.data.ErrorKind
 import app.yunxia.core.oss.BucketRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,7 +35,7 @@ class TransferLogicTest {
     fun partitionsIntoTabsAndDropsCancelled() {
         val tasks = TransferStatus.entries.map { task(it, id = it.name) }
         val b = partitionTasks(tasks)
-        assertEquals(listOf("Queued", "Running", "Paused", "WaitingForWifi"), b.running.map { it.id })
+        assertEquals(listOf("Queued", "Running", "Paused", "WaitingForWifi", "WaitingForNetwork"), b.running.map { it.id })
         assertEquals(listOf("Completed"), b.finished.map { it.id })
         assertEquals(listOf("Failed"), b.failed.map { it.id })
     }

@@ -8,9 +8,9 @@ enum class ExpiryUnit(val label: String, val seconds: Long) {
     Minutes("分钟", 60), Hours("小时", 3_600), Days("天", 86_400)
 }
 
-/** Preset chips: 1 小时 / 1 天 / 7 天. */
+/** Time-limited links, shortest first. */
 val PresetExpiries: List<Pair<String, Long>> = listOf(
-    "1 小时" to 3_600L, "1 天" to 86_400L, "7 天" to 604_800L,
+    "15 分钟" to 900L, "1 小时" to 3_600L, "1 天" to 86_400L, "7 天" to 604_800L,
 )
 
 /** value × unit in seconds, or null for empty / non-positive input. */
@@ -22,10 +22,13 @@ fun isExpiryAllowed(seconds: Long, maxSeconds: Long): Boolean = seconds in 1..ma
 /** The user's default expiry, lowered to the longest preset (or the cap itself) that the account allows. */
 fun initialExpiry(defaultSeconds: Long, maxSeconds: Long): Long {
     if (defaultSeconds <= maxSeconds) return defaultSeconds
+    if (maxSeconds < 3_600) return maxSeconds
     return PresetExpiries.map { it.second }.filter { it <= maxSeconds }.maxOrNull() ?: maxSeconds
 }
 
 fun formatDuration(seconds: Long): String = when {
+    seconds <= 0 -> "已过期"
+    seconds < 60 -> "$seconds 秒"
     seconds % 86_400 == 0L -> "${seconds / 86_400} 天"
     seconds % 3_600 == 0L -> "${seconds / 3_600} 小时"
     seconds >= 3_600 -> "${seconds / 3_600} 小时 ${seconds % 3_600 / 60} 分钟"
@@ -34,7 +37,7 @@ fun formatDuration(seconds: Long): String = when {
 
 /** 「今天 14:30 过期」/「明天 14:30 过期」/「12-18 14:30 过期」; null → never expires. */
 fun describeExpiry(expiresAtMillis: Long?, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    if (expiresAtMillis == null) return "永久有效 · 任何人都能访问"
+    if (expiresAtMillis == null) return "无固定期限"
     val d = Instant.ofEpochMilli(expiresAtMillis).atZone(zone).toLocalDate()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val time = timeOfDay(expiresAtMillis, zone)
@@ -55,4 +58,11 @@ fun stsExpiryText(expiresAtMillis: Long?, now: Long): String? {
         left < 86_400 -> "STS · 还剩 ${left / 3_600} 小时"
         else -> "STS · 还剩 ${left / 86_400} 天"
     }
+}
+
+internal fun ShareUiState.scopeDescription(): String = when {
+    mode == ShareMode.Public -> "公开地址没有到期时间。文件权限改变后，地址可能无法继续使用。"
+    publicAvailable -> "到期后仅此签名链接失效，公开地址仍可访问。"
+    acl == app.yunxia.core.oss.Acl.Private -> "持有链接的人可在到期前查看文件。"
+    else -> "到期后此链接失效，其他访问方式不受影响。"
 }

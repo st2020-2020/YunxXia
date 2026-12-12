@@ -21,7 +21,7 @@ SDK 已接受许可时，AGP 会自动下载缺少的 Platform 和 Build-Tools�
 
 ```bash
 ./gradlew :app:assembleDebug        # 调试包
-./gradlew :app:assembleBeta         # 测试包：非 debuggable、无混淆、用本机调试证书签名，适合侧载试用
+./gradlew :app:assembleBeta         # 测试包，默认不混淆，有发布密钥时使用固定签名
 ./gradlew testDebugUnitTest         # 全部单元测试
 ./gradlew :core:oss:testDebugUnitTest   # 单个模块的测试
 ./gradlew :app:installDebug         # 安装到已连接的设备
@@ -79,6 +79,10 @@ minSdk 26，targetSdk 36。
 完整的视觉和交互规范见 [DESIGN_SPEC.md](DESIGN_SPEC.md)，组件 API 见 [DESIGNSYSTEM.md](DESIGNSYSTEM.md)。
 
 ## 发布构建
+
+- 将 `versionCode` 递增并更新 `versionName`。推送 `v<版本>-beta` 标签后，CI 构建并测试 Debug 和 Beta，发布 Beta APK 到 GitHub Releases。
+- CI 从 Secrets 读取 keystore 和签名参数，标签构建缺少签名会直接失败。仅本地或普通分支构建在未配置时回退到调试证书。该调试包无法覆盖正式签名的测试包。
+- 发布后用 `apksigner verify --print-certs` 对比前后版本签名，在测试设备上先装旧版，再执行 `adb install -r` 核对升级、账号和传输记录。
 
 - `release` 构建开启了 R8 混淆和资源压缩，但 OSS SDK、Room、OkHttp 等库的 keep 规则尚未在真机上验证。
   在补齐规则并完成真机测试之前，对外分发请使用 `beta` 构建。

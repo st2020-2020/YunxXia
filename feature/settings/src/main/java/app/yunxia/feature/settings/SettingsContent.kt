@@ -34,6 +34,8 @@ import app.yunxia.core.data.AppSettings
 import app.yunxia.core.data.CredentialType
 import app.yunxia.core.data.LinkFormat
 import app.yunxia.core.data.ShareExpiry
+import app.yunxia.core.data.SortField
+import app.yunxia.core.data.SortOrder
 import app.yunxia.core.data.ThemeMode
 import app.yunxia.core.designsystem.component.AvatarInitial
 import app.yunxia.core.designsystem.component.GalleryHeader
@@ -63,7 +65,16 @@ private fun Context.versionName(): String = try {
     "—"
 }
 
-private enum class Dialog { AutoLock, WifiThreshold, Concurrent, DownloadConfirm, ShareExpiry, LinkFormat, Domain, Theme, Licenses }
+private val SortOptions = listOf(
+    Option(SortOrder(SortField.Name, true), "名称升序"),
+    Option(SortOrder(SortField.Name, false), "名称降序"),
+    Option(SortOrder(SortField.Modified, false), "最近修改"),
+    Option(SortOrder(SortField.Modified, true), "最早修改"),
+    Option(SortOrder(SortField.Size, false), "从大到小"),
+    Option(SortOrder(SortField.Size, true), "从小到大"),
+)
+
+private enum class Dialog { Sort, AutoLock, WifiThreshold, Concurrent, DownloadConfirm, ShareExpiry, LinkFormat, Domain, Theme, Licenses }
 
 /** Stateless settings page. [biometricUnavailableReason] non-null disables the 指纹解锁 switch. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +86,7 @@ internal fun SettingsContent(
     versionName: String,
     onManageAccounts: () -> Unit,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+    shortcuts: SettingsShortcuts = SettingsShortcuts(),
 ) {
     val s = state.settings
     var dialog by remember { mutableStateOf<Dialog?>(null) }
@@ -82,9 +94,27 @@ internal fun SettingsContent(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GalleryHeader("设置", Modifier.statusBarsPadding())
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            SectionHeader("账号与空间")
             AccountCard(state, onManageAccounts)
+            SettingsRow(YunxiaIcons.Bucket, "当前空间", shortcuts.onSpace, value = shortcuts.space ?: "选择空间")
 
-            SectionHeader("安全")
+            SectionHeader("浏览与阅读")
+            SettingsRow(YunxiaIcons.Search, "搜索与最近访问", shortcuts.onSearch)
+            SettingsRow(YunxiaIcons.Shield, "本机记录", shortcuts.onManageHistory,
+                value = if (shortcuts.historyEnabled) "记录中" else "已暂停")
+            SettingsRow(YunxiaIcons.Sort, "文件排列", { dialog = Dialog.Sort }, value = SortOptions.labelOf(s.sortOrder))
+            SettingsRow(YunxiaIcons.Settings, "主题", { dialog = Dialog.Theme }, value = ThemeOptions.labelOf(s.themeMode))
+            if (dynamicColorSupported) {
+                SwitchRow(YunxiaIcons.Star, "动态取色", checked = s.dynamicColor,
+                    onCheckedChange = { v -> onUpdate { it.copy(dynamicColor = v) } }, subtitle = "强调色跟随系统壁纸")
+            }
+
+            SectionHeader("传输与分享")
+            SettingsRow(YunxiaIcons.Upload, "上传文件", shortcuts.onUpload)
+            SettingsRow(YunxiaIcons.Transfer, "传输记录", shortcuts.onTransfers)
+            SettingsRow(YunxiaIcons.Share, "分享文件", shortcuts.onShare)
+
+            SectionHeader("隐私与安全")
             val bioUnavailable = biometricUnavailableReason != null
             SwitchRow(
                 icon = YunxiaIcons.Fingerprint,
@@ -99,7 +129,7 @@ internal fun SettingsContent(
                 value = AutoLockOptions.labelOf(s.autoLockMinutes, "${s.autoLockMinutes} 分钟"),
             )
 
-            SectionHeader("传输")
+            SectionHeader("传输偏好")
             SwitchRow(
                 icon = YunxiaIcons.Wifi,
                 title = "大文件只在 Wi-Fi 下载",
@@ -130,7 +160,7 @@ internal fun SettingsContent(
                 value = downloadConfirmLabel(s.downloadConfirmMb),
             )
 
-            SectionHeader("分享")
+            SectionHeader("分享偏好")
             SettingsRow(
                 YunxiaIcons.Clock, "默认有效期", { dialog = Dialog.ShareExpiry },
                 value = ShareExpiryOptions.labelOf(s.defaultShareExpiry),
@@ -144,21 +174,6 @@ internal fun SettingsContent(
                 value = s.customDomain ?: "未设置",
             )
 
-            SectionHeader("外观")
-            SettingsRow(
-                YunxiaIcons.Settings, "主题", { dialog = Dialog.Theme },
-                value = ThemeOptions.labelOf(s.themeMode),
-            )
-            if (dynamicColorSupported) {
-                SwitchRow(
-                    icon = YunxiaIcons.Star,
-                    title = "动态取色",
-                    subtitle = "强调色跟随系统壁纸",
-                    checked = s.dynamicColor,
-                    onCheckedChange = { v -> onUpdate { it.copy(dynamicColor = v) } },
-                )
-            }
-
             SectionHeader("关于")
             KeyValueRow("版本", versionName)
             SettingsRow(YunxiaIcons.Doc, "开源许可", { dialog = Dialog.Licenses })
@@ -166,6 +181,9 @@ internal fun SettingsContent(
     }
 
     when (dialog) {
+        Dialog.Sort -> RadioDialog("文件排列", SortOptions, s.sortOrder, { order ->
+            onUpdate { it.copy(sortOrder = order) }; dialog = null
+        }, { dialog = null })
         Dialog.AutoLock -> RadioDialog("离开后自动锁定", AutoLockOptions, s.autoLockMinutes, { v ->
             onUpdate { it.copy(autoLockMinutes = v) }; dialog = null
         }, { dialog = null })
@@ -206,12 +224,9 @@ private fun AccountCard(state: SettingsUiState, onManageAccounts: () -> Unit) {
     ) {
         AvatarInitial(current?.displayName()?.take(1) ?: "?", current?.colorIndex ?: 0)
         Column(Modifier.weight(1f)) {
-            Text("账号管理", style = MaterialTheme.typography.titleMedium)
+            Text(current?.displayName() ?: "账号管理", style = MaterialTheme.typography.titleMedium)
             Text(
-                buildString {
-                    append("${state.accountCount} 个账号")
-                    if (current != null) append(" · 当前：${current.displayName()}")
-                },
+                "切换或添加账号",
                 style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText,
             )
         }
@@ -222,7 +237,12 @@ private fun AccountCard(state: SettingsUiState, onManageAccounts: () -> Unit) {
 internal fun Account.displayName(): String = name.ifBlank { accessKeyIdMasked }
 
 @androidx.compose.runtime.Composable
-internal fun SettingsRoute(state: SettingsUiState, onManageAccounts: () -> Unit, onUpdate: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun SettingsRoute(
+    state: SettingsUiState,
+    onManageAccounts: () -> Unit,
+    onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+    shortcuts: SettingsShortcuts,
+) {
     val context = LocalContext.current
     val reason = remember(context) { context.biometricReason() }
     val version = remember(context) { context.versionName() }
@@ -233,6 +253,7 @@ internal fun SettingsRoute(state: SettingsUiState, onManageAccounts: () -> Unit,
         versionName = version,
         onManageAccounts = onManageAccounts,
         onUpdate = onUpdate,
+        shortcuts = shortcuts,
     )
 }
 

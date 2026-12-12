@@ -13,6 +13,7 @@ import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.EndpointMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,8 +23,9 @@ import kotlinx.coroutines.launch
 data class AddAccountUiState(
     val form: AccountForm = AccountForm(),
     val editing: Boolean = false,
+    val storedType: CredentialType? = null,
+    val maskedId: String? = null,
     val showErrors: Boolean = false,
-    val secretVisible: Boolean = false,
     val testing: Boolean = false,
     val testResult: ConnectionTestResult? = null,
     /** Fingerprint of the form that produced [testResult]. */
@@ -32,7 +34,37 @@ data class AddAccountUiState(
     val saveError: UiError? = null,
     val saved: Boolean = false,
 ) {
-    val errors: FormErrors get() = validate(form, editing)
+    val errors: FormErrors get() = validate(form, editing, storedType)
+    val canKeepCredentials: Boolean get() = editing && storedType == form.type
+    val credentialSummary: String
+        get() {
+            val kind = if (form.type == CredentialType.Sts) "STS" else "AccessKey"
+            val label = when {
+                !errors.credentialsValid -> "待填写"
+                form.name.isNotBlank() -> form.name.trim()
+                canKeepCredentials && form.accessKeyId.isBlank() -> "已保存"
+                else -> "已填写"
+            }
+            return "$label · $kind"
+        }
+
+    val canDetectRegion: Boolean
+        get() = form.manualOnly && form.bucketRegion.isNotEmpty() && !testResult?.regionHint.isNullOrBlank()
+
+    val needsCredentialUpdate: Boolean
+        get() = testResult?.error?.kind in setOf(ErrorKind.CredentialsExpired, ErrorKind.InvalidCredentials)
+
+    val primaryAction: String
+        get() = when {
+            saving -> "保存中…"
+            testing -> "正在测试…"
+            canSave -> "保存并进入"
+            canSwitchToManualBucket -> "改为指定空间"
+            canDetectRegion -> "自动检测并重试"
+            needsCredentialUpdate -> "更新访问凭证"
+            testResult != null -> "重新测试"
+            else -> "测试连接"
+        }
 
     /** Errors to display: nothing until the user has tried to test or save. */
     val visibleErrors: FormErrors get() = if (showErrors) errors else FormErrors()
@@ -64,12 +96,15 @@ class AddAccountViewModel(
     val state: StateFlow<AddAccountUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var testedAtMillis = 0L
 
     private fun initialState(initialType: CredentialType): AddAccountUiState {
-        val account = editing ?: return AddAccountUiState(form = AccountForm(type = initialType), editing = editAccountId != null)
+        val account = editing ?: return AddAccountUiState(form = AccountForm(type = initialType, manualOnly = true), editing = editAccountId != null)
         val first = account.manualBuckets?.firstOrNull()
         return AddAccountUiState(
             editing = true,
+            storedType = account.type,
+            maskedId = account.accessKeyIdMasked,
             form = AccountForm(
                 type = account.type,
                 name = account.name,
@@ -83,21 +118,24 @@ class AddAccountViewModel(
 
     /** Applies [transform] to the form; any change invalidates the previous test result. */
     fun edit(transform: (AccountForm) -> AccountForm) {
+        val previous = state.value
+        if (previous.saving || previous.saved) return
+        val next = transform(previous.form)
+        val stale = next.fingerprint() != previous.form.fingerprint()
+        if (stale) job?.cancel()
         _state.update { s ->
-            val next = transform(s.form)
-            val stale = next.fingerprint() != s.form.fingerprint()
             s.copy(
                 form = next,
+                testing = !stale && s.testing,
                 testResult = if (stale) null else s.testResult,
                 testedForm = if (stale) null else s.testedForm,
-                saveError = if (stale) null else s.saveError,
+                saveError = null,
             )
         }
     }
 
     fun setType(type: CredentialType) = edit { it.copy(type = type) }
     fun switchToManualBucket() = edit { it.copy(manualOnly = true) }
-    fun toggleSecretVisible() = _state.update { it.copy(secretVisible = !it.secretVisible) }
 
     fun testConnection() {
         val s = _state.value
@@ -107,9 +145,10 @@ class AddAccountViewModel(
             return
         }
         val form = s.form
-        val input = buildInput(form, now(), extraBuckets, editing?.stsExpiresAtMillis)
+        testedAtMillis = now()
+        val input = buildInput(form, testedAtMillis, extraBuckets, editing?.stsExpiresAtMillis)
         job?.cancel()
-        _state.update { it.copy(testing = true, testResult = null, testedForm = null, saveError = null) }
+        _state.update { it.copy(showErrors = false, testing = true, testResult = null, testedForm = null, saveError = null) }
         job = viewModelScope.launch {
             val result = try {
                 // Editing: blank secrets mean "keep the stored value", so test with the stored ones.
@@ -121,6 +160,7 @@ class AddAccountViewModel(
             } catch (e: Exception) {
                 ConnectionTestResult(ok = false, error = unknownError())
             }
+            ensureActive()
             _state.update { it.copy(testing = false, testResult = result, testedForm = form.fingerprint()) }
         }
     }
@@ -131,7 +171,11 @@ class AddAccountViewModel(
             if (!s.errors.isEmpty) _state.update { it.copy(showErrors = true) }
             return
         }
-        val input = buildInput(s.form, now(), extraBuckets, editing?.stsExpiresAtMillis)
+        val tested = s.testResult?.testedBucket
+        val resolved = if (s.form.manualOnly && tested?.name == s.form.bucketName.trim()) {
+            s.form.copy(bucketRegion = tested.region)
+        } else s.form
+        val input = buildInput(resolved, testedAtMillis, extraBuckets, editing?.stsExpiresAtMillis)
         _state.update { it.copy(saving = true, saveError = null) }
         job = viewModelScope.launch {
             try {

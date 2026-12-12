@@ -9,20 +9,17 @@ import app.yunxia.core.data.internal.account.AccountRepositoryImpl
 import app.yunxia.core.data.internal.account.Session
 import app.yunxia.core.data.internal.error.ErrorContext
 import app.yunxia.core.data.internal.error.ErrorMapper
+import app.yunxia.core.data.internal.error.mapErrors
 import app.yunxia.core.data.internal.store.AppJson
 import app.yunxia.core.data.internal.store.BucketSummaryDto
 import app.yunxia.core.data.internal.store.FavoriteDto
 import app.yunxia.core.data.internal.store.PrefsStore
 import app.yunxia.core.data.internal.store.toDto
 import app.yunxia.core.data.withFileFavorite
-import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.OssErrorKind
 import app.yunxia.core.oss.OssException
-import app.yunxia.core.oss.OssGateway
 import app.yunxia.core.oss.StorageClass
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +29,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -39,45 +37,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
-
-/** Bucket ACLs per account, shared by the bucket list, file details, share links and upload links. */
-internal class AclCache {
-    private val map = ConcurrentHashMap<String, Acl>()
-    private fun k(accountId: String, bucket: String) = "$accountId|$bucket"
-
-    fun put(accountId: String, bucket: String, acl: Acl?) {
-        if (acl == null) map.remove(k(accountId, bucket)) else map[k(accountId, bucket)] = acl
-    }
-
-    /** Known ACL, or fetched once; null when not permitted / unknown. */
-    suspend fun aclOf(accountId: String, gateway: OssGateway, bucket: BucketRef): Acl? {
-        map[k(accountId, bucket.name)]?.let { return it }
-        return try {
-            gateway.getBucketAcl(bucket).also { put(accountId, bucket.name, it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    fun forget(accountId: String) {
-        map.keys.removeAll { it.startsWith("$accountId|") }
-    }
-}
-
-internal fun Acl?.isPublic() = this == Acl.PublicRead || this == Acl.PublicReadWrite
+import java.io.File
 
 internal class BucketRepositoryImpl(
     private val accounts: AccountRepositoryImpl,
     private val store: PrefsStore,
     private val cacheDir: File,
-    private val aclCache: AclCache,
     private val scope: CoroutineScope,
 ) : BucketRepository {
 
     private val _buckets = MutableStateFlow<List<BucketSummary>>(emptyList())
-    private val _loading = MutableStateFlow(false)
+    private val _loading = MutableStateFlow(accounts.session.value != null)
     private val _error = MutableStateFlow<UiError?>(null)
     private val _favorites = MutableStateFlow<List<Favorite>>(emptyList())
     private val refreshMutex = Mutex()
@@ -90,50 +60,82 @@ internal class BucketRepositoryImpl(
     override val error: StateFlow<UiError?> = _error.asStateFlow()
     override val favorites: StateFlow<List<Favorite>> = _favorites.asStateFlow()
 
+    private var owner = accounts.session.value
+    private var restored = false
+
     init {
-        accounts.session.value?.let { s ->
-            _buckets.value = readCache(s.accountId)
-            _favorites.value = decodeFavorites(store.initial[PrefsStore.favoritesKey(s.accountId)])
+        accounts.onSessionChanging = { next ->
+            synchronized(this) {
+                owner = next
+                restored = false
+                _error.value = null
+                _buckets.value = emptyList()
+                _favorites.value = emptyList()
+                _loading.value = next != null
+            }
         }
         scope.launch {
-            var lastId: String? = null
-            accounts.session.collect { s ->
-                if (s?.accountId != lastId) {
-                    lastId = s?.accountId
-                    _error.value = null
-                    _buckets.value = if (s == null) emptyList() else readCache(s.accountId)
-                    _favorites.value = if (s == null) emptyList()
-                    else decodeFavorites(store.read()[PrefsStore.favoritesKey(s.accountId)])
-                }
-                if (s != null) launch { refresh() }
+            accounts.session.collectLatest { session -> if (session != null) refresh() }
+        }
+    }
+
+    private suspend fun restore(session: Session) {
+        if (synchronized(this) { restored || owner != session }) return
+        val cached = withContext(Dispatchers.IO) { readCache(session.accountId) }
+        // Edits to manually configured spaces should take effect even when the device is offline.
+        val allowed = session.account.manualBuckets
+        val spaces = allowed?.map { ref ->
+            cached.firstOrNull { it.ref == ref } ?: BucketSummary(ref, StorageClass.Standard, null, null)
+        } ?: cached
+        favMutex.withLock {
+            val fav = decodeFavorites(store.read()[PrefsStore.favoritesKey(session.accountId)])
+            publish(session) {
+                _buckets.value = spaces
+                _favorites.value = fav
+                restored = true
+            }
+        }
+    }
+
+    private inline fun publish(session: Session, update: () -> Unit) = synchronized(this) {
+        if (owner == session) update()
+    }
+
+    override suspend fun spacesForUpload(accountId: String): List<BucketSummary> = withContext(Dispatchers.IO) {
+        val manual = accounts.accounts.value.firstOrNull { it.id == accountId }?.manualBuckets
+        if (manual != null) return@withContext manual.map { BucketSummary(it, StorageClass.Standard, null, null) }
+        mapErrors(ErrorContext(action = "oss:ListBuckets")) {
+            accounts.pool.acquire(accountId).use { lease ->
+                lease.gateway.listBuckets().map { BucketSummary(it.ref, it.storageClass, null, null) }
             }
         }
     }
 
     override suspend fun refresh() {
         refreshMutex.withLock {
-            val session = accounts.session.value ?: run { _buckets.value = emptyList(); return }
-            _loading.value = true
+            val session = accounts.session.value ?: return
+            publish(session) { _loading.value = true }
             try {
+                restore(session)
                 // Off the caller's (main) thread: the first call creates the account's gateway (OkHttp/TLS setup,
                 // Keystore decryption), which is disk and CPU work.
                 withContext(Dispatchers.Default) { doRefresh(session) }
-                if (accounts.session.value?.accountId == session.accountId) _error.value = null
+                publish(session) { _error.value = null }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                if (accounts.session.value?.accountId == session.accountId) {
+                publish(session) {
                     _error.value = ErrorMapper.map(t, ErrorContext(action = "oss:ListBuckets"))
                 }
             } finally {
-                _loading.value = false
+                publish(session) { _loading.value = false }
             }
         }
     }
 
     private suspend fun doRefresh(session: Session) {
         val (record, gw) = accounts.pool.current()
-        if (record.id != session.accountId) return
+        if (record != session.record) return
         val previous = _buckets.value.associateBy { it.ref.name }
         val manual = record.manualBuckets?.map { it.toModel() }
         val base = if (manual != null) {
@@ -143,8 +145,8 @@ internal class BucketRepositoryImpl(
                 BucketSummary(info.ref, info.storageClass, previous[info.name]?.acl, previous[info.name]?.stat)
             }
         }.sortedWith(compareBy({ it.ref.region }, { it.ref.name }))
-        if (!isCurrent(session)) return
-        _buckets.value = base
+        publish(session) { _buckets.value = base }
+        if (accounts.session.value != session) return
 
         val gate = Semaphore(4)
         val enriched = coroutineScope {
@@ -158,9 +160,8 @@ internal class BucketRepositoryImpl(
                 }
             }.awaitAll()
         }
-        enriched.forEach { aclCache.put(session.accountId, it.ref.name, it.acl) }
-        if (!isCurrent(session)) return
-        _buckets.value = enriched
+        publish(session) { _buckets.value = enriched }
+        if (accounts.session.value != session) return
         writeCache(session.accountId, enriched)
     }
 
@@ -174,8 +175,6 @@ internal class BucketRepositoryImpl(
     } catch (t: Throwable) {
         previous
     }
-
-    private fun isCurrent(s: Session) = accounts.session.value?.accountId == s.accountId
 
     // ---------- favorites ----------
 
@@ -192,12 +191,17 @@ internal class BucketRepositoryImpl(
     }
 
     private suspend fun editFavorites(transform: (List<Favorite>) -> List<Favorite>) {
-        val accountId = accounts.session.value?.accountId ?: return
+        val session = accounts.session.value ?: return
+        val key = PrefsStore.favoritesKey(session.accountId)
         favMutex.withLock {
-            val next = transform(_favorites.value)
-            _favorites.value = next
-            val json = AppJson.encodeToString(favSerializer, next.map { it.toDto() })
-            store.edit { it[PrefsStore.favoritesKey(accountId)] = json }
+            var next: List<Favorite>? = null
+            store.edit { prefs ->
+                if (synchronized(this) { owner != session }) return@edit
+                val updated = transform(decodeFavorites(prefs[key]))
+                prefs[key] = AppJson.encodeToString(favSerializer, updated.map { it.toDto() })
+                next = updated
+            }
+            next?.let { publish(session) { _favorites.value = it } }
         }
     }
 
@@ -213,7 +217,6 @@ internal class BucketRepositoryImpl(
         val f = cacheFile(accountId)
         if (!f.exists()) emptyList()
         else AppJson.decodeFromString(listSerializer, f.readText()).map { it.toModel() }
-            .onEach { aclCache.put(accountId, it.ref.name, it.acl) }
     }.getOrDefault(emptyList())
 
     private suspend fun writeCache(accountId: String, list: List<BucketSummary>) = withContext(Dispatchers.IO) {
@@ -227,7 +230,6 @@ internal class BucketRepositoryImpl(
 
     /** Called when an account is removed. */
     suspend fun forget(accountId: String) {
-        aclCache.forget(accountId)
         withContext(Dispatchers.IO) { cacheFile(accountId).delete() }
         store.edit { it.remove(PrefsStore.favoritesKey(accountId)) }
     }

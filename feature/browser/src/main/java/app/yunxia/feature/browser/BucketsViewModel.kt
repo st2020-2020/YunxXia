@@ -107,8 +107,7 @@ class BucketsViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BucketsUiState())
 
-    init { refresh() }
-
+    // The repository restores and refreshes once per account session. Only explicit refreshes start here.
     fun refresh() {
         viewModelScope.launch {
             try { buckets.refresh() } catch (e: CancellationException) { throw e } catch (_: Exception) {
@@ -134,7 +133,6 @@ class BucketsViewModel(
         if (accounts.current.value?.id == id) return
         viewModelScope.launch {
             try { accounts.switchTo(id) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-            refresh()
         }
     }
 }

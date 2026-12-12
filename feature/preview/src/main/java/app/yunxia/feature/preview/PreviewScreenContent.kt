@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
@@ -40,9 +41,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -54,10 +57,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.yunxia.core.data.ErrorKind
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.FileKind
+import app.yunxia.core.data.ReadingProgress
 import app.yunxia.core.designsystem.component.ConfirmDialog
 import app.yunxia.core.designsystem.component.ErrorPanel
 import app.yunxia.core.designsystem.component.FileTileKind
@@ -72,6 +76,7 @@ import app.yunxia.core.oss.Acl
 import kotlinx.coroutines.launch
 
 internal class PreviewCallbacks(
+    val fileName: String = "",
     val onBack: () -> Unit = {},
     val onShare: () -> Unit = {},
     val onDownload: () -> Unit = {},
@@ -87,6 +92,14 @@ internal class PreviewCallbacks(
     val onRetryContent: () -> Unit = {},
     val onTryArchived: () -> Unit = {},
     val onOpenExternal: () -> Unit = {},
+    val onShowLocation: () -> Unit = {},
+    val isFavorite: Boolean = false,
+    val onFavorite: () -> Unit = {},
+    val onRename: () -> Unit = {},
+    val onConfirmRename: (String) -> Unit = {},
+    val onOpened: (String) -> Unit = {},
+    val onReading: (ReadingProgress) -> Unit = {},
+    val onAcceptVersion: (ReadingProgress) -> Unit = {},
 )
 
 private val BarContentPadding = PaddingValues(horizontal = 4.dp)
@@ -106,22 +119,9 @@ internal fun PreviewScreenContent(
         when (state.phase) {
             PreviewPhase.Loading -> {
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = PreviewColors.OnBackground, strokeWidth = 2.dp)
-                TopBar(title = "", subtitle = null, onBack = callbacks.onBack, onInfo = null, modifier = Modifier.align(Alignment.TopCenter))
+                TopBar(title = "", subtitle = null, onBack = callbacks.onBack, onMore = null, modifier = Modifier.align(Alignment.TopCenter))
             }
-            PreviewPhase.Failed -> {
-                val e = state.error
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ErrorPanel(
-                        title = e?.title ?: "加载失败",
-                        message = e?.message ?: "出了点问题，请重试。",
-                        icon = YunxiaIcons.Warning,
-                        code = e?.code, requestId = e?.requestId,
-                        primaryAction = if (e?.retryable != false) YxAction("重试", callbacks.onRetry) else null,
-                        secondaryAction = YxAction("返回", callbacks.onBack),
-                    )
-                }
-                TopBar(title = "", subtitle = null, onBack = callbacks.onBack, onInfo = null, modifier = Modifier.align(Alignment.TopCenter))
-            }
+            PreviewPhase.Failed -> PreviewFailure(state, callbacks)
             PreviewPhase.Ready -> ReadyContent(state, urls, media, chromeVisible, onToggleChrome, callbacks)
         }
         SnackbarHost(
@@ -139,7 +139,30 @@ internal fun PreviewScreenContent(
 }
 
 @Composable
-private fun BoxScope_ReadyPlaceholder() = Unit
+private fun PreviewFailure(state: PreviewUiState, cb: PreviewCallbacks) {
+    val error = state.failure
+    val missing = error?.kind == ErrorKind.NotFound
+    val retry = if (state.phase == PreviewPhase.Failed) cb.onRetry else cb.onRetryContent
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        TopBar(state.file?.name ?: cb.fileName, null, cb.onBack, null)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            ErrorPanel(
+                title = if (missing) "文件不存在" else error?.title ?: "加载失败",
+                message = if (missing) "文件可能已被移动或删除。可以到原目录查看。" else error?.message ?: "请稍后重试。",
+                icon = if (missing) YunxiaIcons.File else YunxiaIcons.Warning,
+                code = error?.code.takeUnless { missing || error?.kind == ErrorKind.Network },
+                requestId = error?.requestId.takeUnless { missing },
+                primaryAction = when {
+                    missing -> YxAction("查看原目录", cb.onShowLocation)
+                    error?.retryable != false || error.kind == ErrorKind.Network -> YxAction("重试", retry)
+                    state.file != null && error.kind == ErrorKind.Unknown -> YxAction("下载", cb.onDownload)
+                    else -> null
+                },
+                secondaryAction = if (missing && cb.isFavorite) YxAction("移出常用", cb.onFavorite) else null,
+            )
+        }
+    }
+}
 
 @Composable
 private fun BoxScope.ReadyContent(
@@ -151,21 +174,32 @@ private fun BoxScope.ReadyContent(
     cb: PreviewCallbacks,
 ) {
     val file = state.current ?: return
+    if (state.failure != null) {
+        PreviewFailure(state, cb)
+        return
+    }
+    if (state.kind == PreviewKind.Text || state.kind == PreviewKind.Pdf) {
+        key(file.key, file.eTag) { ContentBody(state, urls, chromeVisible, onToggleChrome, cb) }
+        return
+    }
+    var options by rememberSaveable(file.key) { mutableStateOf(false) }
     val isImage = state.kind == PreviewKind.Image
+    var imageFailed by remember(file.key) { mutableStateOf(false) }
+    val unavailable = media?.failed == true || imageFailed
+    if (options && !unavailable) FileOptions(file, cb, onDismiss = { options = false })
     val canToggle = isImage || state.kind == PreviewKind.Video
     val showChrome = chromeVisible || !canToggle
     val density = LocalDensity.current
     val statusHeight = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
     var topInset by remember(statusHeight) { mutableStateOf(64.dp + statusHeight) }
-    var bottomInset by remember { mutableStateOf(140.dp) }
     val scope = rememberCoroutineScope()
     val pagerState = if (isImage) rememberPagerState(initialPage = state.currentIndex) { state.images.size } else null
 
     when (state.kind) {
-        PreviewKind.Image -> if (pagerState != null) ImagePager(state, pagerState, urls, cb, onToggleChrome)
+        PreviewKind.Image -> if (pagerState != null) ImagePager(state, pagerState, urls, cb, onToggleChrome) { imageFailed = it }
         PreviewKind.Video -> if (media != null) VideoPane(media, onToggleChrome)
         PreviewKind.Audio -> if (media != null) AudioPane(file.name, media)
-        PreviewKind.Text, PreviewKind.Pdf -> ContentBody(state, urls, topInset, bottomInset, onToggleChrome, cb)
+        PreviewKind.Text, PreviewKind.Pdf -> Unit
         PreviewKind.Archived -> Box(Modifier.fillMaxSize().padding(top = topInset)) { ArchivedMessage(cb.onTryArchived) }
         PreviewKind.Unsupported -> UnsupportedPane(file, cb.onOpenExternal, cb.onDownload, Modifier.padding(top = topInset))
     }
@@ -176,13 +210,15 @@ private fun BoxScope.ReadyContent(
         } else {
             listOfNotNull(formatBytes(file.size), file.lastModifiedMillis?.let { formatPreviewDate(it) }).joinToString(" · ")
         }
-        TopBar(file.name, subtitle, cb.onBack, cb.onInfo, Modifier.onSizeChanged { topInset = with(density) { it.height.toDp() } })
+        TopBar(
+            file.name, subtitle, cb.onBack, if (unavailable) null else ({ options = true }),
+            Modifier.onSizeChanged { topInset = with(density) { it.height.toDp() } },
+        )
     }
-    AnimatedVisibility(showChrome, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(showChrome && !unavailable, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .onSizeChanged { bottomInset = with(density) { it.height.toDp() } }
                 .background(PreviewColors.Scrim)
                 .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
@@ -199,7 +235,7 @@ private fun BoxScope.ReadyContent(
             if ((state.kind == PreviewKind.Video || state.kind == PreviewKind.Audio) && media != null) {
                 MediaControls(media, Modifier.padding(vertical = 4.dp))
             }
-            ActionBar(showOpenExternal = state.kind == PreviewKind.Pdf || state.kind == PreviewKind.Text, cb = cb)
+            ActionBar(cb)
         }
     }
 }
@@ -211,10 +247,11 @@ private fun ImagePager(
     urls: PreviewUrls,
     cb: PreviewCallbacks,
     onTap: () -> Unit,
+    onFailed: (Boolean) -> Unit,
 ) {
     var zoomed by remember { mutableStateOf(false) }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect {
+        snapshotFlow { pagerState.settledPage }.collect {
             zoomed = false
             cb.onPageChanged(it)
         }
@@ -231,7 +268,9 @@ private fun ImagePager(
             file = f,
             original = f.key in state.originals,
             urls = urls,
-            isCurrent = pagerState.currentPage == page,
+            isCurrent = state.currentIndex == page,
+            onOpened = cb.onOpened,
+            onFailed = onFailed,
             ignoreArchive = state.ignoreArchive,
             onTap = onTap,
             onZoomedChange = { zoomed = it },
@@ -244,26 +283,23 @@ private fun ImagePager(
 private fun ContentBody(
     state: PreviewUiState,
     urls: PreviewUrls,
-    topInset: Dp,
-    bottomInset: Dp,
+    chromeVisible: Boolean,
     onTap: () -> Unit,
     cb: PreviewCallbacks,
 ) {
-    when (val c = state.content) {
-        ContentState.None, ContentState.Loading ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(36.dp), color = PreviewColors.OnBackground, strokeWidth = 2.dp)
+    when (val content = state.content) {
+        is ContentState.Text -> TextPane(content, state, urls, chromeVisible, onTap, cb)
+        is ContentState.PdfReady -> PdfPane(content.path, state, chromeVisible, onTap, cb)
+        is ContentState.Failed -> PreviewFailure(state, cb)
+        else -> Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            TopBar(state.file?.name.orEmpty(), null, cb.onBack, null)
+            if (content is ContentState.PdfDownloading) {
+                PdfDownloadingPane(content.doneBytes, content.totalBytes)
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(36.dp), color = PreviewColors.OnBackground, strokeWidth = 2.dp)
+                }
             }
-        is ContentState.Text -> TextPane(c, state.current, urls, topInset, bottomInset)
-        is ContentState.PdfDownloading -> PdfDownloadingPane(c.doneBytes, c.totalBytes)
-        is ContentState.PdfReady -> PdfPane(c.path, topInset, bottomInset, onTap, onOpenFailed = cb.onRetryContent)
-        is ContentState.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            ErrorPanel(
-                title = c.error.title, message = c.error.message, icon = YunxiaIcons.Warning,
-                code = c.error.code, requestId = c.error.requestId,
-                primaryAction = if (c.error.retryable) YxAction("重试", cb.onRetryContent) else null,
-                secondaryAction = if (!c.error.retryable) YxAction("下载", cb.onDownload) else null,
-            )
         }
     }
 }
@@ -315,7 +351,7 @@ private fun tileKind(kind: FileKind): FileTileKind = when (kind) {
 }
 
 @Composable
-private fun TopBar(title: String, subtitle: String?, onBack: () -> Unit, onInfo: (() -> Unit)?, modifier: Modifier = Modifier) {
+private fun TopBar(title: String, subtitle: String?, onBack: () -> Unit, onMore: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(
         modifier
             .fillMaxWidth()
@@ -340,20 +376,17 @@ private fun TopBar(title: String, subtitle: String?, onBack: () -> Unit, onInfo:
                 )
             }
         }
-        if (onInfo != null) {
-            IconButton(onClick = onInfo, Modifier.size(48.dp)) {
-                Icon(YunxiaIcons.Info, contentDescription = "文件信息", tint = PreviewColors.OnBackground)
+        if (onMore != null) {
+            IconButton(onClick = onMore, Modifier.size(48.dp)) {
+                Icon(YunxiaIcons.More, contentDescription = "文件选项", tint = PreviewColors.OnBackground)
             }
         }
     }
 }
 
 @Composable
-private fun ActionBar(showOpenExternal: Boolean, cb: PreviewCallbacks) {
+private fun ActionBar(cb: PreviewCallbacks) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        if (showOpenExternal) {
-            ActionItem(YunxiaIcons.ExternalLink, "其他应用", PreviewColors.OnBackground, cb.onOpenExternal)
-        }
         ActionItem(YunxiaIcons.Link, "分享链接", PreviewColors.OnBackground, cb.onShare)
         ActionItem(YunxiaIcons.Download, "下载", PreviewColors.OnBackground, cb.onDownload)
         ActionItem(YunxiaIcons.Trash, "删除", PreviewColors.Danger, cb.onDelete)
@@ -379,6 +412,7 @@ private fun ActionItem(icon: ImageVector, label: String, tint: Color, onClick: (
 @Composable
 private fun Dialogs(state: PreviewUiState, cb: PreviewCallbacks) {
     when (val d = state.dialog) {
+        is PreviewDialog.Rename -> RenameFile(d.file.name, cb.onConfirmRename, cb.onDismissDialog)
         is PreviewDialog.ConfirmDelete -> ConfirmDialog(
             title = "永久删除“${d.file.name}”？",
             message = "删除后无法恢复。",

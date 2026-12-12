@@ -46,6 +46,11 @@ data class ConnectionTestResult(
     /** Device clock minus server clock, seconds (absolute value shown to the user). */
     val clockSkewSeconds: Long = 0,
     val error: UiError? = null,
+    /** Auto-discovery only probes one bucket. Never imply that every bucket was readable. */
+    val testedBucket: BucketRef? = null,
+    val regionHint: String? = null,
+    /** A successful connection may still lack ListObjects, e.g. an upload-only account. */
+    val listError: UiError? = null,
 )
 
 // ---------- Buckets & files ----------
@@ -62,20 +67,24 @@ data class BucketSummary(
 data class Location(val bucket: BucketRef, val prefix: String = "") {
     /** Last path segment, or the bucket name at the root. */
     val displayName: String
-        get() = if (prefix.isEmpty()) bucket.name else prefix.trimEnd('/').substringAfterLast('/')
+        get() = if (prefix.isEmpty()) bucket.name else prefix.removeSuffix("/").substringAfterLast('/').ifEmpty { "/" }
 
-    /** Breadcrumb segments: bucket root first, this location last. */
+    /** Preserve repeated slashes. OSS treats each one as part of the key. */
     val crumbs: List<Location>
-        get() {
-            val parts = prefix.trimEnd('/').split('/').filter { it.isNotEmpty() }
-            val out = mutableListOf(Location(bucket, ""))
-            var acc = ""
-            for (p in parts) { acc += "$p/"; out += Location(bucket, acc) }
-            return out
+        get() = buildList {
+            add(Location(bucket))
+            prefix.forEachIndexed { index, char ->
+                if (char == '/') add(Location(bucket, prefix.substring(0, index + 1)))
+            }
+            if (prefix.isNotEmpty() && !prefix.endsWith('/')) add(this@Location)
         }
 
     val parent: Location?
-        get() = if (prefix.isEmpty()) null else crumbs.dropLast(1).last()
+        get() {
+            if (prefix.isEmpty()) return null
+            val end = prefix.removeSuffix("/").lastIndexOf('/') + 1
+            return Location(bucket, prefix.take(end))
+        }
 
     fun child(folderName: String) = Location(bucket, prefix + folderName.trim('/') + "/")
 
@@ -112,7 +121,12 @@ sealed interface FileItem {
     ) : FileItem
 }
 
-data class FilePage(val items: List<FileItem>, val nextToken: String?)
+data class FilePage(
+    val items: List<FileItem>,
+    val nextToken: String?,
+    /** True when a live listing included an explicit object for this otherwise empty folder. */
+    val hasFolderMarker: Boolean = false,
+)
 
 enum class SortField { Name, Modified, Size }
 data class SortOrder(val field: SortField = SortField.Name, val ascending: Boolean = true)
@@ -124,7 +138,7 @@ data class FileDetails(
     val userMeta: Map<String, String>,
     /** ACL inherited from the bucket when the object has none of its own. */
     val effectiveAcl: Acl?,
-    /** Unsigned URL when the bucket is public-read, else null. */
+    /** Unsigned URL only when public read access is confirmed for the file. */
     val publicUrl: String?,
     /** Image width x height when known (via image/info), else null. */
     val imageSize: Pair<Int, Int>?,
@@ -137,7 +151,7 @@ enum class ShareExpiry(val seconds: Long) { OneHour(3_600), OneDay(86_400), Seve
 enum class LinkFormat { Url, Markdown, Html }
 
 data class ShareRequest(
-    val expirySeconds: Long?,          // null → public URL (only for public-read buckets)
+    val expirySeconds: Long?,          // null → public URL (only for confirmed public-read objects)
     val format: LinkFormat,
     val customDomain: String? = null,
 )
@@ -154,9 +168,14 @@ data class ShareLink(
 
 // ---------- Transfers ----------
 
-enum class TransferDirection { Upload, Download, Delete, Copy }
+/** A non-null taskId means the target key is only planned, not yet available. */
+data class RenameResult(val key: String, val taskId: String? = null)
 
-enum class TransferStatus { Queued, Running, Paused, WaitingForWifi, Failed, Completed, Cancelled }
+enum class TransferDirection(val label: String) {
+    Upload("上传"), Download("下载"), Delete("删除"), Copy("复制"), Move("移动"), Rename("重命名")
+}
+
+enum class TransferStatus { Queued, Running, Paused, WaitingForWifi, WaitingForNetwork, Failed, Completed, Cancelled }
 
 data class TransferTask(
     val id: String,
@@ -178,6 +197,13 @@ data class TransferTask(
     val copiedLink: String?,
     val createdAtMillis: Long,
     val finishedAtMillis: Long?,
+    val batchId: String? = null,
+    /** Original keys for a server-side copy, move or rename. */
+    val sourceKeys: List<String> = emptyList(),
+    val pendingSourceDelete: Boolean = false,
+    val keptBoth: Boolean = false,
+    val uploadLinkFormat: LinkFormat? = null,
+    val accountId: String? = null,
 )
 
 data class UploadItem(val uri: String, val displayName: String, val size: Long, val mimeType: String?)
@@ -212,7 +238,6 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = false,
     val uploadOptions: UploadOptions = UploadOptions(),
-    val lastUploadLocation: Location? = null,
     val sortOrder: SortOrder = SortOrder(),
     val gridColumns: Int = 3,
 )

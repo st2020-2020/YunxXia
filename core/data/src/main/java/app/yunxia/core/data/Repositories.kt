@@ -1,5 +1,6 @@
 package app.yunxia.core.data
 
+import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,9 @@ interface BucketRepository {
     val error: StateFlow<UiError?>
     suspend fun refresh()
 
+    /** Read available spaces for a pending upload without changing the active account. */
+    suspend fun spacesForUpload(accountId: String): List<BucketSummary>
+
     val favorites: StateFlow<List<Favorite>>
     suspend fun addFavorite(location: Location, label: String = location.displayName)
     suspend fun removeFavorite(location: Location)
@@ -53,7 +57,10 @@ interface ObjectRepository {
     /** One level under [location]; folders first. Updates the cache when token == null. */
     suspend fun listPage(location: Location, token: String? = null, pageSize: Int = 200): FilePage
 
-    /** Prefix search within [location] (recursive). */
+    /** Read-only directory picker for the account selected in a pending upload. */
+    suspend fun uploadPage(accountId: String, location: Location, token: String? = null): FilePage
+
+    /** Match the beginning of an object key relative to [location], including any subpath in [query]. */
     suspend fun search(location: Location, query: String, token: String? = null): FilePage
 
     suspend fun details(bucket: BucketRef, key: String): FileDetails
@@ -65,8 +72,8 @@ interface ObjectRepository {
     /** Small deletes run inline; returns the transfer task id when it was queued in the background. */
     suspend fun delete(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>): String?
 
-    /** Copy + delete. Returns the new key. Large/folder moves run as a background task. */
-    suspend fun rename(bucket: BucketRef, key: String, newName: String): String
+    /** Always check taskId before announcing completion or using the new key. */
+    suspend fun rename(bucket: BucketRef, key: String, newName: String): RenameResult
     suspend fun move(bucket: BucketRef, keys: List<String>, folderPrefixes: List<String>, target: Location): String?
     /** Keys ending in "/" are folder prefixes and are copied recursively (in the background). */
     suspend fun copy(bucket: BucketRef, keys: List<String>, target: Location): String?
@@ -80,6 +87,9 @@ interface ObjectRepository {
     /** Presigned URL for streaming/previewing the original (1 hour). */
     fun previewUrl(bucket: BucketRef, key: String, process: String? = null): String
 
+    /** Fresh object ACL, resolved through the bucket only when inherited. Null means unverified. */
+    suspend fun effectiveAcl(bucket: BucketRef, key: String): Acl? = details(bucket, key).effectiveAcl
+
     suspend fun shareLink(bucket: BucketRef, key: String, request: ShareRequest): ShareLink
 
     /** Max share expiry for the current account (7 days, or STS remaining time). */
@@ -90,10 +100,12 @@ interface ObjectRepository {
 }
 
 interface TransferRepository {
-    /** Newest first. */
+    /** Current account only, newest first. */
     val tasks: Flow<List<TransferTask>>
 
-    suspend fun enqueueUploads(items: List<UploadItem>, target: Location, options: UploadOptions): List<String>
+    suspend fun enqueueUploads(
+        items: List<UploadItem>, target: Location, options: UploadOptions, expectedAccountId: String? = null,
+    ): List<String>
     suspend fun enqueueDownload(file: FileItem.File): String
 
     /** True when downloading [bytes] now should ask the user first (size threshold or metered network). */
@@ -102,6 +114,10 @@ interface TransferRepository {
     suspend fun pause(id: String)
     suspend fun resume(id: String)
     suspend fun retry(id: String)
+    /** Explicitly confirmed cleanup of a copied but unfinished move/rename. */
+    suspend fun retrySourceDelete(id: String)
+    /** End an unfinished move without any further OSS requests. */
+    suspend fun keepBoth(id: String)
     suspend fun cancel(id: String)
     suspend fun pauseAll()
     suspend fun resumeAll()

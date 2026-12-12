@@ -8,9 +8,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -18,71 +18,113 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.yunxia.core.data.Location
+import app.yunxia.core.data.AppException
 import app.yunxia.core.data.LocalDataGraph
+import app.yunxia.core.data.Location
+import app.yunxia.core.data.ShareRequest
 import app.yunxia.core.data.TransferTask
 import app.yunxia.core.designsystem.component.rememberCopier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** Transfers tab: running / finished / failed, pause, resume, retry, error explanations. */
 @Composable
 fun TransfersScreen(
     onOpenLocation: (Location) -> Unit,
+    onUpload: (() -> Unit)? = null,
 ) {
     val graph = LocalDataGraph.current
     val vm: TransfersViewModel = viewModel { TransfersViewModel(graph.transfers, graph.settings) }
-    val state by vm.uiState.collectAsStateWithLifecycle()
+    val snapshot by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val copy = rememberCopier("link")
     val snackbar = remember { SnackbarHostState() }
-    var tab by rememberSaveable { mutableIntStateOf(TAB_RUNNING) }
-    var errorTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    val account by graph.accounts.current.collectAsStateWithLifecycle()
+    // A retained ViewModel can still contain the last account while the new Room flow starts.
+    val owner = snapshot.groups.firstOrNull()?.first?.accountId
+    val state = if (owner == null || owner == account?.id) snapshot else TransfersUiState()
+    val scope = rememberCoroutineScope()
+    var selectedId by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    var errorTaskId by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vm) {
         vm.messages.collect { snackbar.showSnackbar(it) }
     }
 
-    val actions = remember(vm, context) {
-        TransfersActions(
-            onTogglePauseAll = vm::togglePauseAll,
-            onPause = vm::pause,
-            onResume = vm::resume,
-            onRetry = vm::retry,
-            onDownloadNow = vm::downloadNow,
-            onRemove = vm::remove,
-            onClearFinished = vm::clearFinished,
-            onCopyLink = { link ->
-                copy(link)
-                vm.showMessage("链接已复制")
-            },
-            onOpen = { task ->
-                if (!openLocalFile(context, task)) vm.showMessage("没有可以打开这个文件的应用")
-            },
-            onViewLocation = { task -> onOpenLocation(containingLocation(task)) },
-            onShowError = { task -> errorTaskId = task.id },
-        )
+    fun closeDetails() {
+        selectedId = null
+        errorTaskId = null
     }
 
-    TransfersContent(
-        state = state,
-        tab = tab,
-        onTab = { tab = it },
-        actions = actions,
-        snackbarHostState = snackbar,
-        now = System.currentTimeMillis(),
+    val actions = TransfersActions(
+        onUpload = onUpload,
+        onTogglePauseAll = vm::togglePauseAll,
+        onToggle = vm::toggle,
+        onRetryFailed = { vm.retryFailed(it); closeDetails() },
+        onRetryDelete = { vm.retrySourceDelete(it); closeDetails() },
+        onKeepBoth = { vm.keepBoth(it); closeDetails() },
+        onDownloadNow = vm::downloadNow,
+        onRemove = { vm.remove(it); closeDetails() },
+        onClearFinished = vm::clearFinished,
+        onCopyLinks = { group ->
+            // Stored signed URLs may already have expired. Generate fresh, scoped links in selection order.
+            val accountId = account?.id
+            scope.launch {
+                try {
+                    val settings = graph.settings.settings.value
+                    val links = group.completed.map { file ->
+                        if (accountId == null || graph.accounts.current.value?.id != accountId) return@launch
+                        val request = ShareRequest(
+                            settings.defaultShareExpiry.seconds,
+                            file.uploadLinkFormat ?: settings.defaultLinkFormat,
+                            settings.customDomain,
+                        )
+                        graph.objects.shareLink(file.bucket, file.key, request).formatted
+                    }
+                    if (graph.accounts.current.value?.id != accountId || links.isEmpty()) return@launch
+                    copy(links.joinToString("\n"))
+                    closeDetails()
+                    vm.showMessage("已复制 ${links.size} 个链接")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    closeDetails()
+                    vm.showMessage((e as? AppException)?.error?.title ?: "未能生成链接，请稍后重试")
+                }
+            }
+        },
+        onOpen = { task ->
+            closeDetails()
+            if (!openLocalFile(context, task)) vm.showMessage("没有可以打开这个文件的应用")
+        },
+        onViewLocation = { task -> closeDetails(); onOpenLocation(containingLocation(task)) },
+        onViewSource = { task, key -> closeDetails(); onOpenLocation(Location(task.bucket, containingPrefix(key))) },
+        onDetails = { selectedId = it.id },
+        onShowError = { errorTaskId = it.id },
     )
-
-    val errorTask = errorTaskId?.let { id -> state.failed.firstOrNull { it.id == id } }
+    TransfersContent(
+        state = state, actions = actions, snackbarHostState = snackbar, now = System.currentTimeMillis(),
+    )
+    val selected = state.groups.firstOrNull { it.id == selectedId }
+    val errorTask = selected?.failed?.firstOrNull { it.id == errorTaskId }
     if (errorTask != null) {
         TransferErrorSheet(
             task = errorTask,
             onDismiss = { errorTaskId = null },
             onRetry = {
-                vm.retry(errorTask.id)
-                errorTaskId = null
+                if (!errorTask.pendingSourceDelete) vm.retry(errorTask.id)
+                closeDetails()
             },
-            onOpenRam = { uriHandler.openUri(RAM_CONSOLE_URL) },
+            onOpenRam = {
+                runCatching { uriHandler.openUri(RAM_CONSOLE_URL) }.onFailure {
+                    closeDetails()
+                    vm.showMessage("没有可以打开控制台的应用")
+                }
+            },
         )
+    } else if (selected != null) {
+        TransferDetails(selected, actions, ::closeDetails)
     }
 }
 

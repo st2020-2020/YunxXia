@@ -3,7 +3,7 @@ package app.yunxia.core.data.internal.transfer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
@@ -17,7 +17,7 @@ import app.yunxia.core.data.internal.DefaultDataGraph
 import app.yunxia.core.data.internal.SharePolicy
 import app.yunxia.core.data.internal.UploadNaming
 import app.yunxia.core.data.internal.account.AccountRepositoryImpl
-import app.yunxia.core.data.internal.bucket.AclCache
+import app.yunxia.core.data.internal.bucket.effectiveObjectAcl
 import app.yunxia.core.data.internal.bucket.isPublic
 import app.yunxia.core.data.internal.error.ErrorContext
 import app.yunxia.core.data.internal.error.ErrorMapper
@@ -29,13 +29,13 @@ import app.yunxia.core.data.internal.store.UiErrorDto
 import app.yunxia.core.data.internal.store.toDto
 import app.yunxia.core.data.internal.transfer.db.TransferEntity
 import app.yunxia.core.oss.BucketRef
+import app.yunxia.core.oss.DownloadRequest
 import app.yunxia.core.oss.OssErrorKind
 import app.yunxia.core.oss.OssException
 import app.yunxia.core.oss.OssGateway
 import app.yunxia.core.oss.ProgressListener
 import app.yunxia.core.oss.UploadRequest
 import app.yunxia.core.oss.UploadSource
-import app.yunxia.core.oss.DownloadRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -43,6 +43,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -76,27 +78,39 @@ internal class ProgressSink(@Volatile var done: Long, @Volatile var total: Long)
 }
 
 private val RUNNING = listOf(TransferStatus.Running.name)
+private val STARTABLE = listOf(TransferStatus.Queued.name, TransferStatus.WaitingForWifi.name)
+
+internal fun waitForConnection(error: UiError, online: Boolean, attempt: Int): Boolean =
+    error.kind == ErrorKind.Network && (!online || attempt < 2)
 
 internal class TransferEngine(
     private val context: Context,
     private val repo: TransferRepositoryImpl,
     private val accounts: AccountRepositoryImpl,
     private val settings: SettingsRepositoryImpl,
-    private val aclCache: AclCache,
     private val pageCache: PageCache,
 ) {
     private val dao get() = repo.dao
 
-    suspend fun run(id: String, worker: CoroutineWorker): ListenableWorker.Result {
+    // REPLACE can start a resumed worker before cancellation of the previous request unwinds.
+    // Never allow two workers to update one checkpoint or reset one another's status.
+    private val gates = Array(256) { Mutex() }
+
+    suspend fun run(id: String, worker: CoroutineWorker): ListenableWorker.Result =
+        gates[id.hashCode() and 255].withLock { runTask(id, worker) }
+
+    private suspend fun runTask(id: String, worker: CoroutineWorker): ListenableWorker.Result {
         repo.ready.await()
         val first = dao.get(id) ?: return ListenableWorker.Result.success()
         if (first.status !in ACTIVE) return ListenableWorker.Result.success()
         return repo.limiter.withPermit {
-            if (dao.transition(id, ACTIVE, TransferStatus.Running.name) == 0) return@withPermit ListenableWorker.Result.success()
-            val task = dao.get(id) ?: return@withPermit ListenableWorker.Result.success()
+            if (dao.transition(id, STARTABLE, TransferStatus.Running.name) == 0) return@withPermit ListenableWorker.Result.success()
+            val task = dao.get(id)?.takeIf { it.status == TransferStatus.Running.name }
+                ?: return@withPermit ListenableWorker.Result.success()
             try {
                 worker.setForeground(repo.notifier.foregroundInfo())
             } catch (e: CancellationException) {
+                withContext(NonCancellable) { onStopped(task) }
                 throw e
             } catch (t: Throwable) {
                 // Background FGS start not allowed (Android 12+) or similar: keep going without it.
@@ -109,7 +123,7 @@ internal class TransferEngine(
                         TransferDirection.Upload -> { ctx = ctx.copy(action = "oss:PutObject"); upload(task, gw) }
                         TransferDirection.Download -> { ctx = ctx.copy(action = "oss:GetObject"); download(task, gw) }
                         TransferDirection.Delete -> { ctx = ctx.copy(action = "oss:DeleteObject"); delete(task, gw) }
-                        TransferDirection.Copy -> { ctx = ctx.copy(action = "oss:PutObject"); copy(task, gw) }
+                        TransferDirection.Copy, TransferDirection.Move, TransferDirection.Rename -> { ctx = ctx.copy(action = "oss:PutObject"); copy(task, gw) }
                     }
                 }
                 ListenableWorker.Result.success()
@@ -120,10 +134,18 @@ internal class TransferEngine(
                 // Read before NonCancellable: inside it the context always reports active.
                 val stopped = !currentCoroutineActive()
                 withContext(NonCancellable) {
-                    if (stopped) onStopped(task)
-                    else dao.finishIf(id, RUNNING, TransferStatus.Failed.name, errorJson(ErrorMapper.map(t, ctx)), now())
+                    val error = ErrorMapper.map(t, ctx)
+                    when {
+                        stopped -> onStopped(task)
+                        waitForConnection(error, repo.isOnline(), worker.runAttemptCount) -> {
+                            if (dao.transition(id, RUNNING, TransferStatus.Queued.name) == 1) {
+                                return@withContext ListenableWorker.Result.retry()
+                            }
+                        }
+                        else -> dao.finishIf(id, RUNNING, TransferStatus.Failed.name, errorJson(error), now())
+                    }
+                    ListenableWorker.Result.success()
                 }
-                ListenableWorker.Result.success()
             } finally {
                 withContext(NonCancellable) { repo.notifier.remove(id) }
             }
@@ -147,7 +169,7 @@ internal class TransferEngine(
     // ---------- progress ----------
 
     private suspend fun <T> tracked(task: TransferEntity, sink: ProgressSink, block: suspend () -> T): T = coroutineScope {
-        val upload = task.direction == TransferDirection.Upload.name
+        val operation = task.toTask().direction
         val sampler = launch {
             var lastDone = sink.done
             var lastAt = System.nanoTime()
@@ -167,7 +189,7 @@ internal class TransferEngine(
                 if (done != lastWritten || bps > 0) {
                     lastWritten = done
                     dao.progress(task.id, done, sink.total, bps.toLong(), sink.partsDone, sink.partsTotal)
-                    repo.notifier.update(task.id, LiveProgress(currentName(task), upload, done, sink.total))
+                    repo.notifier.update(task.id, LiveProgress(task.accountId, currentName(task), operation, done, sink.total))
                 }
             }
         }
@@ -189,10 +211,10 @@ internal class TransferEngine(
         val payload = AppJson.decodeFromString(UploadPayload.serializer(), requireNotNull(task.payloadJson))
         val options = payload.options.toModel()
         val bucket = BucketRef(task.bucketName, task.bucketRegion)
-        val srcUri = Uri.parse(requireNotNull(task.localUri))
+        val srcUri = requireNotNull(task.localUri).toUri()
         var baseName = payload.baseName
         var contentType = task.mimeType
-        var originalSize = if (task.totalBytes > 0) task.totalBytes else querySize(context, srcUri)
+        val originalSize = if (task.totalBytes > 0) task.totalBytes else querySize(context, srcUri)
 
         var source: UploadSource = if (srcUri.scheme == "file") UploadSource.LocalFile(File(requireNotNull(srcUri.path)))
         else UploadSource.ContentUri(srcUri, originalSize)
@@ -209,7 +231,6 @@ internal class TransferEngine(
                 out.delete()
             }
         }
-        if (originalSize < 0) originalSize = 0
 
         var index = when (options.conflict) {
             ConflictPolicy.Overwrite -> 0
@@ -236,6 +257,16 @@ internal class TransferEngine(
                         ),
                         sink.listener,
                     )
+                    // Once OSS acknowledged the upload, a pause or a slow ACL check must not
+                    // submit this file a second time under a new auto-generated name.
+                    withContext(NonCancellable) {
+                        sink.done = sink.total
+                        pageCache.invalidate(task.accountId, bucket.name, finalKey)
+                        dao.finishIf(
+                            task.id, ACTIVE + TransferStatus.Paused.name, TransferStatus.Completed.name, null, now(),
+                        )
+                        repo.cleanup(task.id)
+                    }
                 }
                 break
             } catch (e: OssException) {
@@ -253,13 +284,10 @@ internal class TransferEngine(
             }
         }
 
-        pageCache.invalidate(task.accountId, bucket.name, finalKey)
         val format = options.copyLinkFormat
-        if (format != null) {
+        if (format != null && accounts.session.value?.accountId == task.accountId) {
             runCatching { copyLink(task, gw, bucket, finalKey, finalName, format) }
         }
-        dao.finishIf(task.id, RUNNING, TransferStatus.Completed.name, null, now())
-        repo.cleanup(task.id)
     }
 
     /**
@@ -292,7 +320,7 @@ internal class TransferEngine(
 
     private suspend fun copyLink(task: TransferEntity, gw: OssGateway, bucket: BucketRef, key: String, name: String, format: app.yunxia.core.data.LinkFormat) {
         val s = settings.settings.value
-        val url = if (aclCache.aclOf(task.accountId, gw, bucket).isPublic()) {
+        val url = if (gw.effectiveObjectAcl(bucket, key).isPublic()) {
             gw.publicUrl(bucket, key, s.customDomain)
         } else {
             val max = SharePolicy.maxExpirySeconds(accounts.stsRemainingMillis(accounts.record(task.accountId)))
@@ -303,9 +331,10 @@ internal class TransferEngine(
         dao.setCopiedLink(task.id, formatted)
         // Copy the links of the whole batch so a multi-file upload yields all links at once.
         val links = task.batchId?.let { b ->
-            dao.batch(b).mapNotNull { e -> if (e.id == task.id) formatted else e.copiedLink.takeIf { e.status == TransferStatus.Completed.name } }
+            dao.batch(b).filter { it.accountId == task.accountId }.mapNotNull { e -> if (e.id == task.id) formatted else e.copiedLink.takeIf { e.status == TransferStatus.Completed.name } }
         } ?: listOf(formatted)
         withContext(Dispatchers.Main) {
+            if (accounts.session.value?.accountId != task.accountId) return@withContext
             context.getSystemService(ClipboardManager::class.java)
                 ?.setPrimaryClip(ClipData.newPlainText("云匣链接", links.joinToString("\n")))
         }
@@ -363,82 +392,33 @@ internal class TransferEngine(
 
     // ---------- copy / move ----------
 
-    private data class CopyItem(val source: String, val target: String, val size: Long, val eTag: String?)
-
     private suspend fun copy(task: TransferEntity, gw: OssGateway) {
         val payload = AppJson.decodeFromString(CopyPayload.serializer(), requireNotNull(task.payloadJson))
         val bucket = BucketRef(task.bucketName, task.bucketRegion)
-        val items = ArrayList<CopyItem>()
-        for (spec in payload.specs) {
-            if (spec.sourceKey.endsWith("/")) {
-                // The gateway's listing drops the folder's own marker object; copy (and, for a move, delete) it too,
-                // otherwise renaming or moving an empty folder would do nothing.
-                try {
-                    val marker = gw.headObject(bucket, spec.sourceKey)
-                    items += CopyItem(spec.sourceKey, spec.targetKey, marker.size, marker.eTag)
-                } catch (e: OssException) {
-                    if (e.kind != OssErrorKind.NoSuchKey) throw e
-                }
-                var token: String? = null
-                do {
-                    val page = gw.listObjects(bucket, spec.sourceKey, null, token, 1000)
-                    page.objects.forEach { e ->
-                        items += CopyItem(e.key, spec.targetKey + e.key.removePrefix(spec.sourceKey), e.size, e.eTag)
-                    }
-                    token = page.nextContinuationToken
-                } while (token != null)
-            } else {
-                val meta = gw.headObject(bucket, spec.sourceKey)
-                items += CopyItem(spec.sourceKey, spec.targetKey, meta.size, meta.eTag)
+        val operation = CopyOperation(gw, bucket, TransferRepositoryImpl.checkpointDir(context, task.id))
+        val sink = ProgressSink(task.doneBytes, task.totalBytes)
+        try {
+            tracked(task, sink) {
+                operation.execute(
+                    payload, sink,
+                    prepareCleanup = {
+                        val json = AppJson.encodeToString(CopyPayload.serializer(), payload.copy(readyToDelete = true))
+                        if (dao.prepareCleanup(task.id, json) != 1) throw CancellationException("任务已暂停或取消")
+                    },
+                    checkRunning = {
+                        if (dao.get(task.id)?.status != TransferStatus.Running.name) throw CancellationException("任务已暂停或取消")
+                    },
+                )
+            }
+        } finally {
+            // A failed cleanup still changes what is visible in the target folder.
+            payload.specs.forEach {
+                pageCache.invalidate(task.accountId, bucket.name, it.sourceKey)
+                pageCache.invalidate(task.accountId, bucket.name, it.targetKey)
+                pageCache.invalidate(task.accountId, bucket.name, parentPrefixOf(it.targetKey))
             }
         }
-        val sink = ProgressSink(0, items.sumOf { it.size }).apply { partsTotal = items.size; partsDone = 0 }
-        val copied = ArrayList<String>()
-        var conflicts = 0
-        tracked(task, sink) {
-            for ((i, item) in items.withIndex()) {
-                try {
-                    gw.copyObject(bucket, item.source, item.target, forbidOverwrite = true, onProgress = sink.listener)
-                    copied += item.source
-                } catch (e: OssException) {
-                    if (e.kind != OssErrorKind.ObjectAlreadyExists) throw e
-                    // A retry after an interruption finds its own earlier copy: same ETag means done.
-                    val existing = runCatching { gw.headObject(bucket, item.target).eTag }.getOrNull()
-                    if (existing != null && existing == item.eTag) copied += item.source else conflicts++
-                }
-                sink.base += item.size
-                sink.done = sink.base
-                sink.partsDone = i + 1
-                if (payload.deleteSource && copied.size >= 1000) {
-                    deleteOrThrow(gw, bucket, copied.toList()); copied.clear()
-                }
-            }
-            if (payload.deleteSource && copied.isNotEmpty()) deleteOrThrow(gw, bucket, copied.toList())
-        }
-        payload.specs.forEach {
-            pageCache.invalidate(task.accountId, bucket.name, it.sourceKey)
-            pageCache.invalidate(task.accountId, bucket.name, it.targetKey)
-            pageCache.invalidate(task.accountId, bucket.name, parentPrefixOf(it.targetKey))
-        }
-        if (conflicts > 0) {
-            val verb = if (payload.deleteSource) "移动" else "复制"
-            throw app.yunxia.core.data.AppException(
-                UiError(
-                    kind = ErrorKind.AlreadyExists,
-                    title = "有 $conflicts 个文件没有$verb",
-                    message = "目标位置已有同名文件，这些文件保持原样。请改名或删除同名文件后重试。",
-                    retryable = true,
-                ),
-            )
-        }
-        dao.finishIf(task.id, RUNNING, TransferStatus.Completed.name, null, now())
-    }
-
-    private suspend fun deleteOrThrow(gw: OssGateway, bucket: BucketRef, keys: List<String>) {
-        val result = gw.deleteObjects(bucket, keys)
-        result.failed.entries.firstOrNull()?.let { (key, code) ->
-            throw OssException(ErrorMapper.kindFromCode(code), code = code, message = "删除 $key 失败", deniedAction = "oss:DeleteObject")
-        }
+        if (dao.finishIf(task.id, RUNNING, TransferStatus.Completed.name, null, now()) == 1) repo.cleanup(task.id)
     }
 
     /** Recursive listing in pages of (key, size). */

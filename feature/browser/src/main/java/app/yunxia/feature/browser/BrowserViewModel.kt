@@ -6,6 +6,7 @@ import app.yunxia.core.data.AppException
 import app.yunxia.core.data.BucketRepository
 import app.yunxia.core.data.DeleteEstimate
 import app.yunxia.core.data.ErrorKind
+import app.yunxia.core.data.Favorite
 import app.yunxia.core.data.FileDetails
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.Location
@@ -18,6 +19,7 @@ import app.yunxia.core.data.TransferRepository
 import app.yunxia.core.data.TransferStatus
 import app.yunxia.core.data.TransferTask
 import app.yunxia.core.data.UiError
+import app.yunxia.core.data.VisitHistory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -40,7 +42,7 @@ data class DetailState(
 
 sealed interface BrowserDialog {
     data object NewFolder : BrowserDialog
-    data class Rename(val file: FileItem.File) : BrowserDialog
+    data class Rename(val file: FileItem) : BrowserDialog
     data class Delete(
         val items: List<FileItem>,
         val estimate: DeleteEstimate? = null,
@@ -73,6 +75,12 @@ data class BrowserUiState(
     val gridColumns: Int = 3,
     val showThumbnails: Boolean = true,
     val searchActive: Boolean = false,
+    val searchLocation: Location = location,
+    val searchExample: String? = null,
+    val history: VisitHistory? = null,
+    val pickingShare: Boolean = false,
+    val shortcuts: List<Favorite> = emptyList(),
+    val missingFolder: Boolean = false,
     val query: String = "",
     val searching: Boolean = false,
     val selection: Set<String> = emptySet(),
@@ -95,6 +103,11 @@ class BrowserViewModel(
     private val settings: SettingsRepository,
     private val buckets: BucketRepository,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val searchMode: Boolean = false,
+    initialQuery: String = "",
+    initialFilter: TypeFilter = TypeFilter.All,
+    initialViewMode: ViewMode = lastViewMode,
+    initialPrefix: String = location.prefix,
 ) : ViewModel() {
 
     private data class Core(
@@ -102,12 +115,15 @@ class BrowserViewModel(
         val nextToken: String? = null,
         val initialLoading: Boolean = true,
         val refreshing: Boolean = false,
+        val syncing: Boolean = false,
         val loadingMore: Boolean = false,
         val loadingAll: Boolean = false,
         val error: UiError? = null,
         val filter: TypeFilter = TypeFilter.All,
         val viewMode: ViewMode = lastViewMode,
         val searchActive: Boolean = false,
+        val searchLocation: Location,
+        val missingFolder: Boolean = false,
         val query: String = "",
         val searching: Boolean = false,
         val searchRaw: List<FileItem> = emptyList(),
@@ -118,13 +134,23 @@ class BrowserViewModel(
         val busy: Boolean = false,
     )
 
-    private val core = MutableStateFlow(Core())
+    private val core = MutableStateFlow(
+        Core(
+            searchActive = searchMode,
+            searchLocation = location.copy(prefix = initialPrefix),
+            query = initialQuery,
+            filter = initialFilter,
+            viewMode = if (searchMode) ViewMode.List else initialViewMode,
+            initialLoading = !searchMode,
+        ),
+    )
     private val uploadTasks = MutableStateFlow<List<TransferTask>>(emptyList())
     private val effectChannel = Channel<BrowserEffect>(Channel.BUFFERED)
     val effects = effectChannel.receiveAsFlow()
 
     private var refreshJob: Job? = null
     private var moreJob: Job? = null
+    private var requestGeneration = 0
     private var searchJob: Job? = null
     private var allJob: Job? = null
 
@@ -137,7 +163,7 @@ class BrowserViewModel(
             location = location,
             items = items,
             loadedCount = source.size,
-            hasMore = if (c.searchActive) c.searchToken != null else c.nextToken != null,
+            hasMore = if (c.searchActive) c.searchToken != null else !c.syncing && c.nextToken != null,
             initialLoading = c.initialLoading,
             refreshing = c.refreshing,
             loadingMore = c.loadingMore,
@@ -149,11 +175,15 @@ class BrowserViewModel(
             gridColumns = s.gridColumns.coerceIn(2, 5),
             showThumbnails = s.showThumbnails,
             searchActive = c.searchActive,
+            searchLocation = c.searchLocation,
+            searchExample = if (searchMode && c.searchLocation == location) pathExample(c.raw) else null,
+            shortcuts = if (searchMode) favorites else emptyList(),
+            missingFolder = c.missingFolder,
             query = c.query,
             searching = c.searching,
             selection = c.selection,
             selectedBytes = selectedBytes(source, c.selection),
-            uploads = uploads,
+            uploads = if (searchMode) emptyList() else uploads,
             detail = c.detail,
             dialog = c.dialog,
             isFavorite = favorites.any { it.fileKey == null && it.location == location },
@@ -161,26 +191,35 @@ class BrowserViewModel(
             favoriteFiles = favorites.filter { it.location.bucket == location.bucket }.mapNotNull { it.fileKey }.toSet(),
             busy = c.busy,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserUiState(location))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserUiState(
+        location, searchActive = searchMode, searchLocation = core.value.searchLocation,
+        query = initialQuery, initialLoading = !searchMode,
+        filter = initialFilter, viewMode = core.value.viewMode,
+    ))
 
     init {
+        if (searchMode && initialQuery.isNotEmpty()) setQuery(initialQuery)
         viewModelScope.launch {
             val cached = try { objects.cachedPage(location) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            if (!searchMode && requestGeneration != 0) return@launch
             if (cached != null) {
                 core.update { it.copy(raw = cached.items, nextToken = cached.nextToken, initialLoading = false) }
             }
-            refresh(silent = cached != null)
+            if (!searchMode) refresh(silent = cached != null)
         }
         viewModelScope.launch {
-            var previous = emptySet<String>()
+            var previous: Set<Pair<String, Long?>>? = null
             transfers.tasks.collect { all ->
-                val here = all.filter { it.isUploadHere() }
-                val active = here.filter { it.status.isActive() }
-                uploadTasks.value = active
-                val ids = active.map { it.id }.toSet()
-                // A task that left the active set finished (or was cancelled): show the new file.
-                if ((previous - ids).isNotEmpty()) refresh(silent = true)
-                previous = ids
+                uploadTasks.value = all.filter { it.isUploadHere() && it.status.isActive() }
+                // Room may coalesce a short task's queued and completed states. Observe new results
+                // directly, including partially completed moves that changed the target directory.
+                val results = all.asSequence().filter { task ->
+                    task.bucket == location.bucket && task.direction != TransferDirection.Download &&
+                        (task.status == TransferStatus.Completed || task.status == TransferStatus.Failed) &&
+                        (task.key.startsWith(location.prefix) || task.sourceKeys.any { it.startsWith(location.prefix) })
+                }.map { it.id to it.finishedAtMillis }.toSet()
+                previous?.let { seen -> if (results.any { it !in seen }) refresh(silent = true) }
+                previous = results
             }
         }
     }
@@ -190,25 +229,38 @@ class BrowserViewModel(
             key.startsWith(location.prefix) && !key.removePrefix(location.prefix).contains('/')
 
     private fun TransferStatus.isActive() = when (this) {
-        TransferStatus.Queued, TransferStatus.Running, TransferStatus.Paused, TransferStatus.WaitingForWifi -> true
+        TransferStatus.Queued, TransferStatus.Running, TransferStatus.Paused, TransferStatus.WaitingForWifi, TransferStatus.WaitingForNetwork -> true
         else -> false
     }
 
     // ---------- Loading ----------
 
     fun refresh(silent: Boolean = false) {
+        if (searchMode) {
+            search(core.value.query, core.value.searchLocation, immediate = true)
+            return
+        }
+        val generation = ++requestGeneration
         refreshJob?.cancel()
+        moreJob?.cancel()
+        allJob?.cancel()
         refreshJob = viewModelScope.launch {
-            core.update { it.copy(refreshing = !silent && !it.initialLoading, initialLoading = it.initialLoading && it.raw.isEmpty()) }
+            core.update { it.copy(syncing = true, refreshing = !silent && !it.initialLoading,
+                loadingMore = false, loadingAll = false, initialLoading = it.initialLoading && it.raw.isEmpty()) }
             try {
                 val page = objects.listPage(location)
-                core.update { it.copy(raw = page.items, nextToken = page.nextToken, error = null, initialLoading = false, refreshing = false) }
-                if (core.value.searchActive && core.value.query.isNotBlank()) runSearch(core.value.query)
+                if (generation != requestGeneration) return@launch
+                core.update { it.copy(raw = page.items, nextToken = page.nextToken, error = null,
+                    initialLoading = false, refreshing = false, syncing = false,
+                    missingFolder = location.prefix.isNotEmpty() && !page.hasFolderMarker &&
+                        page.items.isEmpty() && page.nextToken == null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (generation != requestGeneration) return@launch
                 val err = e.toUiError()
-                core.update { it.copy(error = err.takeIf { _ -> it.raw.isEmpty() }, initialLoading = false, refreshing = false) }
+                core.update { it.copy(error = err.takeIf { _ -> it.raw.isEmpty() }, initialLoading = false,
+                    syncing = false, refreshing = false, missingFolder = err.kind == ErrorKind.NotFound) }
                 if (core.value.raw.isNotEmpty()) message(err.title)
             }
         }
@@ -216,34 +268,28 @@ class BrowserViewModel(
 
     fun loadMore() {
         val c = core.value
-        if (moreJob?.isActive == true || c.initialLoading || c.refreshing) return
-        if (c.searchActive) {
-            val token = c.searchToken ?: return
-            moreJob = viewModelScope.launch {
-                core.update { it.copy(loadingMore = true) }
-                try {
-                    val page = objects.search(location, c.query, token)
-                    core.update { it.copy(searchRaw = it.searchRaw + page.items, searchToken = page.nextToken, loadingMore = false) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    core.update { it.copy(loadingMore = false) }
-                    message(e.toUiError().title)
+        if (moreJob?.isActive == true || c.initialLoading || c.syncing) return
+        val token = (if (c.searchActive) c.searchToken else c.nextToken) ?: return
+        val generation = requestGeneration
+        moreJob = viewModelScope.launch {
+            core.update { it.copy(loadingMore = true) }
+            try {
+                val page = if (c.searchActive) objects.search(c.searchLocation, searchPrefix(c.query), token)
+                    else objects.listPage(location, token)
+                if (generation != requestGeneration) return@launch
+                val next = page.nextToken?.takeUnless { it == token }
+                core.update { current ->
+                    val old = if (c.searchActive) current.searchRaw else current.raw
+                    val merged = (old + page.items).distinctBy { it.selectionKey() }
+                    if (c.searchActive) current.copy(searchRaw = merged, searchToken = next, loadingMore = false)
+                    else current.copy(raw = merged, nextToken = next, loadingMore = false)
                 }
-            }
-        } else {
-            val token = c.nextToken ?: return
-            moreJob = viewModelScope.launch {
-                core.update { it.copy(loadingMore = true) }
-                try {
-                    val page = objects.listPage(location, token)
-                    core.update { it.copy(raw = it.raw + page.items, nextToken = page.nextToken, loadingMore = false) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    core.update { it.copy(loadingMore = false) }
-                    message(e.toUiError().title)
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != requestGeneration) return@launch
+                core.update { it.copy(loadingMore = false) }
+                message(e.toUiError().title)
             }
         }
     }
@@ -284,39 +330,37 @@ class BrowserViewModel(
 
     // ---------- Search ----------
 
-    fun setSearchActive(active: Boolean) {
+    fun setQuery(query: String) = search(query.take(160), core.value.searchLocation)
+
+    fun setSearchLocation(target: Location) {
+        if (target.bucket != location.bucket) return
+        search(core.value.query, target, immediate = true)
+    }
+
+    private fun search(query: String, target: Location, immediate: Boolean = false) {
+        val prefix = searchPrefix(query)
+        val generation = ++requestGeneration
         searchJob?.cancel()
+        moreJob?.cancel()
+        allJob?.cancel()
         core.update {
-            if (active) it.copy(searchActive = true, selection = emptySet())
-            else it.copy(searchActive = false, query = "", searchRaw = emptyList(), searchToken = null, searching = false)
+            it.copy(query = query, searchLocation = target, searching = prefix.isNotBlank(),
+                searchRaw = emptyList(), searchToken = null, loadingMore = false, loadingAll = false,
+                selection = emptySet(), error = null)
         }
-    }
-
-    fun setQuery(query: String) {
-        core.update { it.copy(query = query) }
-        searchJob?.cancel()
-        if (query.isBlank()) {
-            core.update { it.copy(searchRaw = emptyList(), searchToken = null, searching = false) }
-            return
-        }
+        if (prefix.isBlank()) return
         searchJob = viewModelScope.launch {
-            delay(350)
-            runSearch(query)
-        }
-    }
-
-    private suspend fun runSearch(query: String) {
-        core.update { it.copy(searching = true) }
-        try {
-            val page = objects.search(location, query.trim())
-            core.update {
-                if (it.query != query) it else it.copy(searchRaw = page.items, searchToken = page.nextToken, searching = false)
+            if (!immediate) delay(300)
+            try {
+                val page = objects.search(target, prefix)
+                if (generation == requestGeneration) core.update {
+                    it.copy(searchRaw = page.items, searchToken = page.nextToken, searching = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == requestGeneration) core.update { it.copy(searching = false, error = e.toUiError()) }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            core.update { it.copy(searching = false) }
-            message(e.toUiError().title)
         }
     }
 
@@ -360,11 +404,15 @@ class BrowserViewModel(
         viewModelScope.launch {
             try {
                 val details = objects.details(file.bucket, file.key)
-                core.update { c -> c.copy(detail = c.detail?.takeIf { it.file.key == file.key }?.copy(details = details, loading = false)) }
+                core.update { c ->
+                    if (c.detail?.file == file) c.copy(detail = c.detail.copy(details = details, loading = false)) else c
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                core.update { c -> c.copy(detail = c.detail?.takeIf { it.file.key == file.key }?.copy(loading = false, error = e.toUiError())) }
+                core.update { c ->
+                    if (c.detail?.file == file) c.copy(detail = c.detail.copy(loading = false, error = e.toUiError())) else c
+                }
             }
         }
     }
@@ -377,7 +425,7 @@ class BrowserViewModel(
 
     fun showNewFolder() = core.update { it.copy(dialog = BrowserDialog.NewFolder) }
 
-    fun showRename(file: FileItem.File) = core.update { it.copy(detail = null, dialog = BrowserDialog.Rename(file)) }
+    fun showRename(file: FileItem) = core.update { it.copy(detail = null, dialog = BrowserDialog.Rename(file)) }
 
     fun showPicker(move: Boolean, items: List<FileItem>) =
         core.update { it.copy(detail = null, dialog = BrowserDialog.PickTarget(move, items)) }
@@ -426,13 +474,21 @@ class BrowserViewModel(
         }
     }
 
-    fun rename(file: FileItem.File, newName: String) {
+    fun rename(file: FileItem, newName: String) {
         core.update { it.copy(dialog = null) }
         viewModelScope.launch {
             try {
-                objects.rename(file.bucket, file.key, newName.trim())
-                message("已重命名为「${newName.trim()}」")
-                refresh(silent = true)
+                val result = when (file) {
+                    is FileItem.File -> objects.rename(file.bucket, file.key, newName.trim())
+                    is FileItem.Folder -> objects.rename(file.location.bucket, file.location.prefix, newName.trim())
+                }
+                clearSelection()
+                if (result.taskId != null) {
+                    message("已加入重命名队列，可在「传输」中查看进度", viewTransfers = true)
+                } else {
+                    message("已重命名为「${newName.trim()}」")
+                    refresh(silent = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -553,8 +609,8 @@ class BrowserViewModel(
             message("不能把文件夹移动到它自己里面")
             return
         }
-        if (target == location) {
-            message(if (d.move) "已经在这个文件夹里了" else "目标就是当前文件夹，请选择其他文件夹")
+        if (d.items.any { it.parentLocation() == target }) {
+            message("所选项目已在此目录中，请选择其他目录")
             return
         }
         viewModelScope.launch {
@@ -569,7 +625,7 @@ class BrowserViewModel(
                 }
                 core.update { it.copy(selection = emptySet()) }
                 val verb = if (d.move) "移动" else "复制"
-                if (taskId != null) message("已在后台$verb，可在「传输」中查看进度", viewTransfers = true)
+                if (taskId != null) message("已加入${verb}队列，可在「传输」中查看进度", viewTransfers = true)
                 else message("已${verb} ${d.items.size} 项到「${target.displayName}」")
                 refresh(silent = true)
             } catch (e: CancellationException) {

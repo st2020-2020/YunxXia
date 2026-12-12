@@ -17,7 +17,7 @@ class YunxiaApp : Application(), DataGraphProvider, SingletonImageLoader.Factory
 
     override val dataGraph: DataGraph by lazy { DataGraphs.create(this) }
 
-    /** Thumbnails are cached by a stable key ("bucket/key@etag"), never by the presigned URL. */
+    /** Thumbnails are cached by a stable key ("account/bucket/key@etag"), never by the presigned URL. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory()) }

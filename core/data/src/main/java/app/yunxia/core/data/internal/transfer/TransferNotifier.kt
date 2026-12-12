@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
+import app.yunxia.core.data.TransferDirection
 import app.yunxia.core.data.internal.DefaultDataGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,10 +55,12 @@ internal class DynamicLimiter(private val limit: () -> Int) {
 }
 
 /** Live progress of one running task, for the shared notification. */
-internal data class LiveProgress(val name: String, val upload: Boolean, val done: Long, val total: Long)
+internal data class LiveProgress(
+    val accountId: String, val name: String, val operation: TransferDirection, val done: Long, val total: Long,
+)
 
 /** The single ongoing "传输" notification shared by all running transfer workers. */
-internal class TransferNotifier(private val context: Context) {
+internal class TransferNotifier(private val context: Context, private val currentAccount: () -> String?) {
     private val live = LinkedHashMap<String, LiveProgress>()
     private val mutex = Mutex()
     private var lastPost = 0L
@@ -88,6 +91,10 @@ internal class TransferNotifier(private val context: Context) {
         }
     }
 
+    suspend fun refreshAccount() = mutex.withLock {
+        if (live.isNotEmpty()) post(build())
+    }
+
     suspend fun remove(id: String) {
         mutex.withLock {
             live.remove(id)
@@ -109,13 +116,14 @@ internal class TransferNotifier(private val context: Context) {
     }
 
     private fun build(): Notification {
-        val items = live.values.toList()
+        val accountId = currentAccount()
+        val items = live.values.filter { it.accountId == accountId }
         val total = items.sumOf { it.total.coerceAtLeast(0) }
         val done = items.sumOf { it.done.coerceAtLeast(0) }
         val percent = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
         val title = when {
-            items.isEmpty() -> "正在准备传输"
-            items.size == 1 -> (if (items[0].upload) "正在上传 " else "正在处理 ") + items[0].name
+            items.isEmpty() -> if (live.isEmpty()) "正在准备传输" else "正在后台传输"
+            items.size == 1 -> "正在${items[0].operation.label} ${items[0].name}"
             else -> "正在传输 ${items.size} 项"
         }
         val text = if (total > 0) "$percent% · ${formatSize(done)} / ${formatSize(total)}" else "请稍候"
@@ -127,7 +135,7 @@ internal class TransferNotifier(private val context: Context) {
             Intent(context, TransferActionReceiver::class.java).setAction(ACTION_PAUSE_ALL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val upload = items.firstOrNull()?.upload ?: true
+        val upload = items.firstOrNull()?.operation != TransferDirection.Download
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(if (upload) android.R.drawable.stat_sys_upload else android.R.drawable.stat_sys_download)
             .setContentTitle(title)
@@ -138,7 +146,7 @@ internal class TransferNotifier(private val context: Context) {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(launch)
-            .addAction(0, "全部暂停", pauseAll)
+            .apply { if (items.isNotEmpty()) addAction(0, "全部暂停", pauseAll) }
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }

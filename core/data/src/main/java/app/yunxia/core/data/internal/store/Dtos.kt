@@ -72,7 +72,6 @@ internal data class SettingsDto(
     val themeMode: ThemeMode = D.themeMode,
     val dynamicColor: Boolean = D.dynamicColor,
     val uploadOptions: UploadOptionsDto = D.uploadOptions.toDto(),
-    val lastUploadLocation: LocationDto? = null,
     val sortField: SortField = D.sortOrder.field,
     val sortAscending: Boolean = D.sortOrder.ascending,
     val gridColumns: Int = D.gridColumns,
@@ -91,7 +90,6 @@ internal data class SettingsDto(
         themeMode = themeMode,
         dynamicColor = dynamicColor,
         uploadOptions = uploadOptions.toModel(),
-        lastUploadLocation = lastUploadLocation?.toModel(),
         sortOrder = SortOrder(sortField, sortAscending),
         gridColumns = gridColumns,
     )
@@ -100,7 +98,7 @@ internal data class SettingsDto(
 internal fun AppSettings.toDto() = SettingsDto(
     biometricLock, autoLockMinutes, bigDownloadWifiOnly, wifiOnlyThresholdMb, concurrentTransfers, showThumbnails,
     downloadConfirmMb, defaultShareExpiry, defaultLinkFormat, customDomain, themeMode, dynamicColor,
-    uploadOptions.toDto(), lastUploadLocation?.toDto(), sortOrder.field, sortOrder.ascending, gridColumns,
+    uploadOptions.toDto(), sortOrder.field, sortOrder.ascending, gridColumns,
 )
 
 @Serializable
@@ -154,7 +152,12 @@ internal data class FileItemDto(
 )
 
 @Serializable
-internal data class FilePageDto(val bucket: BucketRefDto, val items: List<FileItemDto>, val nextToken: String? = null) {
+internal data class FilePageDto(
+    val bucket: BucketRefDto,
+    val items: List<FileItemDto>,
+    val nextToken: String? = null,
+    val hasFolderMarker: Boolean = false,
+) {
     fun toModel(): FilePage {
         val b = bucket.toModel()
         return FilePage(
@@ -163,6 +166,7 @@ internal data class FilePageDto(val bucket: BucketRefDto, val items: List<FileIt
                 else FileItem.File(it.name, b, it.path, it.size, it.lastModifiedMillis, it.eTag, it.storageClass, FileKinds.of(it.name))
             },
             nextToken = nextToken,
+            hasFolderMarker = hasFolderMarker,
         )
     }
 }
@@ -176,4 +180,5 @@ internal fun FilePage.toDto(bucket: BucketRef) = FilePageDto(
         }
     },
     nextToken,
+    hasFolderMarker,
 )

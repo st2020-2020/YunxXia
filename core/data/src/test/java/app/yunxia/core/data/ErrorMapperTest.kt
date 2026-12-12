@@ -62,7 +62,7 @@ class ErrorMapperTest {
     fun accessDenied_listBucketsUsesWildcardResource() {
         val ui = ErrorMapper.map(OssException(OssErrorKind.AccessDenied), ErrorContext(action = "oss:ListBuckets"))
         assertTrue(ui.suggestedPolicy!!.contains("\"acs:oss:*:*:*\""))
-        assertTrue(ui.message.contains("高级选项"))
+        assertTrue(ui.message.contains("指定空间"))
     }
 
     @Test

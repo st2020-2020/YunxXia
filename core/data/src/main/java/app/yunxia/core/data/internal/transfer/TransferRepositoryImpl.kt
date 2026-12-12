@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import androidx.core.net.toUri
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -15,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import app.yunxia.core.data.ErrorKind
 import app.yunxia.core.data.FileItem
+import app.yunxia.core.data.HistoryRepository
 import app.yunxia.core.data.Location
 import app.yunxia.core.data.TransferDirection
 import app.yunxia.core.data.TransferRepository
@@ -29,6 +31,7 @@ import app.yunxia.core.data.internal.error.appError
 import app.yunxia.core.data.internal.objects.BackgroundOps
 import app.yunxia.core.data.internal.objects.CopySpec
 import app.yunxia.core.data.internal.objects.nameOf
+import app.yunxia.core.data.internal.objects.parentPrefixOf
 import app.yunxia.core.data.internal.settings.SettingsRepositoryImpl
 import app.yunxia.core.data.internal.store.AppJson
 import app.yunxia.core.data.internal.store.UiErrorDto
@@ -40,10 +43,19 @@ import app.yunxia.core.oss.BucketRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -59,7 +71,17 @@ internal data class DeletePayload(val keys: List<String>, val prefixes: List<Str
 internal data class CopySpecDto(val sourceKey: String, val targetKey: String)
 
 @Serializable
-internal data class CopyPayload(val specs: List<CopySpecDto>, val deleteSource: Boolean)
+internal data class CopyPayload(
+    val specs: List<CopySpecDto>,
+    val deleteSource: Boolean,
+    val readyToDelete: Boolean = false,
+    val keptBoth: Boolean = false,
+)
+
+internal fun TransferEntity.copyPayload(): CopyPayload? {
+    if (direction != "Copy" && direction != "Move" && direction != "Rename") return null
+    return payloadJson?.let { runCatching { AppJson.decodeFromString(CopyPayload.serializer(), it) }.getOrNull() }
+}
 
 private val FINISHED = listOf(TransferStatus.Completed, TransferStatus.Cancelled, TransferStatus.Failed).map { it.name }
 
@@ -70,30 +92,49 @@ internal class TransferRepositoryImpl(
     val dao: TransferDao,
     private val accounts: AccountRepositoryImpl,
     private val settings: SettingsRepositoryImpl,
+    private val history: HistoryRepository,
     scope: CoroutineScope,
 ) : TransferRepository, BackgroundOps {
 
     private val workManager by lazy { WorkManager.getInstance(context) }
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    val notifier by lazy { TransferNotifier(context) }
+    private val online = MutableStateFlow(isOnline())
+    private val control = Mutex()
+    private val notification = lazy { TransferNotifier(context) { accounts.session.value?.accountId } }
+    val notifier by notification
     val limiter = DynamicLimiter { settings.settings.value.concurrentTransfers }
 
     /** Completes once leftovers of a previous process were reconciled; workers wait for it. */
     val ready: Deferred<Unit> = scope.async(Dispatchers.IO) {
         // Nothing runs before this process's workers start, so "Running" rows are stale.
-        dao.withStatus(listOf(TransferStatus.Running.name)).forEach {
-            dao.transition(it.id, listOf(TransferStatus.Running.name), TransferStatus.Queued.name)
+        dao.withStatus(ACTIVE).forEach {
+            if (it.status == TransferStatus.Running.name) {
+                dao.transition(it.id, listOf(TransferStatus.Running.name), TransferStatus.Queued.name)
+            }
+            // Repair the narrow window between Room committing a task and WorkManager accepting it.
+            // KEEP leaves a running worker or its current retry backoff untouched.
+            schedule(it, ExistingWorkPolicy.KEEP)
         }
     }
 
     init {
+        scope.launch {
+            accounts.session.map { it?.accountId }.distinctUntilChanged().collect {
+                if (notification.isInitialized()) notifier.refreshAccount()
+            }
+        }
         scope.launch {
             var last = settings.settings.value.concurrentTransfers
             settings.settings.collect { if (it.concurrentTransfers != last) { last = it.concurrentTransfers; limiter.limitChanged() } }
         }
         runCatching {
             connectivity?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    online.value = isOnline()
+                }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    online.value = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                     scope.launch(Dispatchers.IO) {
                         ready.await()
@@ -105,51 +146,76 @@ internal class TransferRepositoryImpl(
         }
     }
 
-    override val tasks: Flow<List<TransferTask>> = dao.observeAll().map { list -> list.map { it.toTask() } }
+    /** Offline is a display state. WorkManager retains the original network constraint and resumes it. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override val tasks: Flow<List<TransferTask>> = accounts.session.map { it?.accountId }
+        .distinctUntilChanged()
+        .flatMapLatest { accountId ->
+            if (accountId == null) flowOf(emptyList())
+            else combine(dao.observeAccount(accountId), online) { rows, connected ->
+                rows.map { it.toTask(connected) }
+            }
+        }.flowOn(Dispatchers.Default)
 
     // ---------- enqueue ----------
 
-    override suspend fun enqueueUploads(items: List<UploadItem>, target: Location, options: UploadOptions): List<String> {
+    override suspend fun enqueueUploads(
+        items: List<UploadItem>, target: Location, options: UploadOptions, expectedAccountId: String?,
+    ): List<String> {
         if (items.isEmpty()) return emptyList()
         val accountId = requireAccount()
+        checkUploadAccount(expectedAccountId, accountId)
         val batchId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val entities = items.mapIndexed { i, item ->
-            val id = UUID.randomUUID().toString()
-            val sourceUri = withContext(Dispatchers.IO) { durableSource(id, Uri.parse(item.uri)) }
-            val uri = Uri.parse(sourceUri)
-            val size = if (item.size >= 0 && sourceUri == item.uri) item.size else withContext(Dispatchers.IO) { querySize(context, uri) }
-            val name = UploadNaming.targetName(item.displayName, options.naming, now)
-            TransferEntity(
-                id = id,
-                accountId = accountId,
-                batchId = batchId,
-                direction = TransferDirection.Upload.name,
-                displayName = name,
-                bucketName = target.bucket.name,
-                bucketRegion = target.bucket.region,
-                key = target.prefix + name,
-                localUri = sourceUri,
-                mimeType = item.mimeType ?: mimeOf(item.displayName),
-                totalBytes = size.coerceAtLeast(0),
-                doneBytes = 0,
-                bytesPerSecond = 0,
-                partsDone = null,
-                partsTotal = null,
-                status = TransferStatus.Queued.name,
-                errorJson = null,
-                copiedLink = null,
-                payloadJson = AppJson.encodeToString(UploadPayload.serializer(), UploadPayload(target.prefix, name, options.toDto())),
-                wifiOnly = false,
-                // Keep the picked order: later items get later timestamps.
-                createdAtMillis = now + i,
-                finishedAtMillis = null,
-            )
+        val ids = items.map { UUID.randomUUID().toString() }
+        var committed = false
+        try {
+            val entities = items.mapIndexed { i, item ->
+                val id = ids[i]
+                val sourceUri = withContext(Dispatchers.IO) { durableSource(id, item.uri.toUri()) }
+                val uri = sourceUri.toUri()
+                val size = if (item.size >= 0 && sourceUri == item.uri) item.size else withContext(Dispatchers.IO) { querySize(context, uri) }
+                val name = UploadNaming.targetName(item.displayName, options.naming, now)
+                TransferEntity(
+                    id = id,
+                    accountId = accountId,
+                    batchId = batchId,
+                    direction = TransferDirection.Upload.name,
+                    displayName = name,
+                    bucketName = target.bucket.name,
+                    bucketRegion = target.bucket.region,
+                    key = target.prefix + name,
+                    localUri = sourceUri,
+                    mimeType = item.mimeType ?: mimeOf(item.displayName),
+                    totalBytes = size.coerceAtLeast(0),
+                    doneBytes = 0,
+                    bytesPerSecond = 0,
+                    partsDone = null,
+                    partsTotal = null,
+                    status = TransferStatus.Queued.name,
+                    errorJson = null,
+                    copiedLink = null,
+                    payloadJson = AppJson.encodeToString(UploadPayload.serializer(), UploadPayload(target.prefix, name, options.toDto())),
+                    wifiOnly = false,
+                    // Keep the picked order: later items get later timestamps.
+                    createdAtMillis = now + i,
+                    finishedAtMillis = null,
+                )
+            }
+            // A temporary share grant can take a while to persist. Recheck before publishing the batch.
+            withContext(NonCancellable) {
+                control.withLock {
+                    checkUploadAccount(accountId, accounts.session.value?.accountId)
+                    dao.insertAll(entities)
+                    committed = true
+                    entities.forEach { schedule(it) }
+                }
+                history.rememberUpload(accountId, target)
+            }
+            return ids
+        } finally {
+            if (!committed) withContext(NonCancellable + Dispatchers.IO) { ids.forEach { cleanup(it) } }
         }
-        dao.insertAll(entities)
-        entities.forEach { schedule(it) }
-        settings.update { it.copy(uploadOptions = options, lastUploadLocation = target) }
-        return entities.map { it.id }
     }
 
     /**
@@ -223,10 +289,32 @@ internal class TransferRepositoryImpl(
         return entity.id
     }
 
-    override suspend fun enqueueCopy(accountId: String, bucket: BucketRef, specs: List<CopySpec>, deleteSource: Boolean): String {
+    override suspend fun enqueueCopy(
+        accountId: String, bucket: BucketRef, specs: List<CopySpec>, deleteSource: Boolean, rename: Boolean,
+    ): String = control.withLock {
+        if (deleteSource) {
+            val overlapping = dao.withStatus(ACTIVE + TransferStatus.Paused.name + TransferStatus.Failed.name).any { row ->
+                row.accountId == accountId && row.bucketName == bucket.name &&
+                    row.copyPayload()?.takeIf {
+                        it.deleteSource && (row.status != TransferStatus.Failed.name || it.readyToDelete)
+                    }?.specs?.any { current ->
+                        specs.any { overlaps(current.sourceKey, it.sourceKey) }
+                    } == true
+            }
+            if (overlapping) throw appError(ErrorKind.AlreadyExists, "已有未完成的任务", "请在「传输」中查看原任务的进度。")
+        }
+        val direction = when {
+            rename -> TransferDirection.Rename
+            deleteSource -> TransferDirection.Move
+            else -> TransferDirection.Copy
+        }
         val entity = backgroundEntity(
-            accountId, bucket, TransferDirection.Copy,
-            displayName = if (specs.size == 1) nameOf(specs[0].sourceKey) else "${specs.size} 项",
+            accountId, bucket, direction,
+            displayName = when {
+                rename -> nameOf(specs.single().targetKey)
+                specs.size == 1 -> nameOf(specs[0].sourceKey)
+                else -> "${specs.size} 项"
+            },
             // All targets share the target folder, which the UI derives from the key's containing folder.
             key = specs.first().targetKey,
             payload = AppJson.encodeToString(
@@ -236,7 +324,7 @@ internal class TransferRepositoryImpl(
         )
         dao.upsert(entity)
         schedule(entity)
-        return entity.id
+        entity.id
     }
 
     private fun backgroundEntity(
@@ -254,63 +342,84 @@ internal class TransferRepositoryImpl(
     override fun shouldConfirmDownload(bytes: Long): Boolean =
         DownloadPolicy.shouldConfirm(bytes, settings.settings.value, isMetered())
 
-    override suspend fun pause(id: String) {
-        dao.transition(id, ACTIVE, TransferStatus.Paused.name)
-        workManager.cancelUniqueWork(workName(id))
-    }
+    private suspend fun owned(id: String): TransferEntity? =
+        dao.get(id)?.takeIf { it.accountId == accounts.session.value?.accountId }
 
-    override suspend fun resume(id: String) = restart(id, setOf(TransferStatus.Paused, TransferStatus.WaitingForWifi, TransferStatus.Failed))
-
-    override suspend fun retry(id: String) =
-        restart(id, setOf(TransferStatus.Failed, TransferStatus.Paused, TransferStatus.Cancelled, TransferStatus.WaitingForWifi))
-
-    private suspend fun restart(id: String, allowed: Set<TransferStatus>) {
-        val e = dao.get(id) ?: return
-        val status = TransferStatus.valueOf(e.status)
-        if (status !in allowed) return
-        // "立即下载" on a task waiting for Wi-Fi: the user accepts mobile data.
-        val wifiOnly = e.wifiOnly && status != TransferStatus.WaitingForWifi
-        val next = e.copy(
-            status = initialStatus(wifiOnly).name, wifiOnly = wifiOnly, errorJson = null, finishedAtMillis = null,
-            bytesPerSecond = 0,
-        )
-        dao.upsert(next)
-        schedule(next)
-    }
-
-    override suspend fun cancel(id: String) {
-        val e = dao.get(id) ?: return
-        if (e.status in FINISHED) {
-            // Nothing runs any more: "cancel" of a finished / failed task removes its record (swipe away).
-            dao.delete(id)
-            cleanup(id)
-            return
+    override suspend fun pause(id: String) = control.withLock {
+        owned(id) ?: return@withLock
+        if (dao.transition(id, ACTIVE, TransferStatus.Paused.name) != 0) {
+            workManager.cancelUniqueWork(workName(id))
         }
-        dao.finish(id, TransferStatus.Cancelled.name, null, System.currentTimeMillis())
-        workManager.cancelUniqueWork(workName(id))
-        cleanup(id)
+    }
+
+    override suspend fun resume(id: String) =
+        restart(id, setOf(TransferStatus.Paused, TransferStatus.WaitingForWifi))
+
+    override suspend fun retry(id: String) = restart(id, setOf(TransferStatus.Failed))
+
+    override suspend fun retrySourceDelete(id: String) = restart(id, setOf(TransferStatus.Failed), confirmedDelete = true)
+
+    override suspend fun keepBoth(id: String) = control.withLock {
+        val e = owned(id) ?: return@withLock
+        val payload = e.copyPayload()?.takeIf { it.deleteSource && it.readyToDelete } ?: return@withLock
+        val updated = AppJson.encodeToString(CopyPayload.serializer(), payload.copy(readyToDelete = false, keptBoth = true))
+        if (dao.keepBoth(id, updated, System.currentTimeMillis()) == 1) {
+            withContext(Dispatchers.IO) { cleanup(id) }
+        }
+    }
+
+    private suspend fun restart(id: String, allowed: Set<TransferStatus>, confirmedDelete: Boolean = false) = control.withLock {
+        val e = owned(id) ?: return@withLock
+        val status = TransferStatus.valueOf(e.status)
+        if (status !in allowed) return@withLock
+        // A failed cleanup must not go through ordinary retry, bulk resume or an old UI callback.
+        if (status == TransferStatus.Failed && (e.copyPayload()?.readyToDelete == true) != confirmedDelete) return@withLock
+        val wifiOnly = e.wifiOnly && status != TransferStatus.WaitingForWifi
+        val next = initialStatus(wifiOnly).name
+        if (dao.restart(id, e.status, next, wifiOnly) == 1) schedule(e.copy(status = next, wifiOnly = wifiOnly))
+    }
+
+    override suspend fun cancel(id: String) = control.withLock {
+        val e = owned(id) ?: return@withLock
+        if (e.status in FINISHED) {
+            if (e.status == TransferStatus.Failed.name && e.copyPayload()?.readyToDelete == true) return@withLock
+            dao.delete(id)
+        } else {
+            if (dao.finishIf(id, ACTIVE + TransferStatus.Paused.name, TransferStatus.Cancelled.name, null, System.currentTimeMillis()) == 0) return@withLock
+            workManager.cancelUniqueWork(workName(id))
+        }
+        withContext(Dispatchers.IO) { cleanup(id) }
     }
 
     override suspend fun pauseAll() {
-        dao.withStatus(ACTIVE).forEach { pause(it.id) }
+        val accountId = accounts.session.value?.accountId ?: return
+        dao.withStatus(ACTIVE).filter { it.accountId == accountId }.forEach { pause(it.id) }
     }
 
     override suspend fun resumeAll() {
-        dao.withStatus(listOf(TransferStatus.Paused.name)).forEach { resume(it.id) }
+        val accountId = requireAccount()
+        dao.withStatus(listOf(TransferStatus.Paused.name)).filter { it.accountId == accountId }.forEach { resume(it.id) }
     }
 
     override suspend fun clearFinished() {
-        dao.deleteWithStatus(listOf(TransferStatus.Completed.name, TransferStatus.Cancelled.name))
+        dao.clearFinished(requireAccount())
     }
 
-    /** Called when an account is removed: stop its tasks. */
-    suspend fun forgetAccount(accountId: String) {
-        dao.withStatus(ACTIVE + TransferStatus.Paused.name).filter { it.accountId == accountId }.forEach { cancel(it.id) }
+    /** Account removal is independent of the new active account. Drop any saved links and receipts too. */
+    suspend fun forgetAccount(accountId: String) = control.withLock {
+        val rows = dao.forAccount(accountId)
+        dao.deleteForAccount(accountId)
+        withContext(Dispatchers.IO) {
+            rows.forEach {
+                if (it.status in ACTIVE) workManager.cancelUniqueWork(workName(it.id))
+                cleanup(it.id)
+            }
+        }
     }
 
     // ---------- helpers ----------
 
-    fun schedule(e: TransferEntity) {
+    private fun schedule(e: TransferEntity, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (e.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
@@ -319,7 +428,7 @@ internal class TransferRepositoryImpl(
             .setInputData(workDataOf(TransferWorker.KEY_ID to e.id))
             .addTag(TransferWorker.TAG)
             .build()
-        workManager.enqueueUniqueWork(workName(e.id), ExistingWorkPolicy.REPLACE, request)
+        workManager.enqueueUniqueWork(workName(e.id), policy, request)
     }
 
     fun cleanup(id: String) {
@@ -328,6 +437,13 @@ internal class TransferRepositoryImpl(
         runCatching { downloadTemp(context, id).delete() }
         runCatching { uploadSourceCopy(context, id).delete() }
     }
+
+    fun isOnline(): Boolean = runCatching {
+        val cm = connectivity ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(true)
 
     fun isMetered(): Boolean = runCatching { connectivity?.isActiveNetworkMetered ?: false }.getOrDefault(false)
 
@@ -354,21 +470,51 @@ internal class TransferRepositoryImpl(
     }
 }
 
-internal fun TransferEntity.toTask() = TransferTask(
-    id = id,
-    direction = runCatching { TransferDirection.valueOf(direction) }.getOrDefault(TransferDirection.Upload),
-    displayName = displayName,
-    bucket = BucketRef(bucketName, bucketRegion),
-    key = key,
-    localUri = localUri,
-    totalBytes = totalBytes,
-    doneBytes = doneBytes,
-    bytesPerSecond = bytesPerSecond,
-    partsDone = partsDone,
-    partsTotal = partsTotal,
-    status = runCatching { TransferStatus.valueOf(status) }.getOrDefault(TransferStatus.Failed),
-    error = errorJson?.let { runCatching { AppJson.decodeFromString(UiErrorDto.serializer(), it).toModel() }.getOrNull() },
-    copiedLink = copiedLink,
-    createdAtMillis = createdAtMillis,
-    finishedAtMillis = finishedAtMillis,
-)
+internal fun checkUploadAccount(expected: String?, current: String?) {
+    if (expected != null && expected != current) {
+        throw appError(ErrorKind.InvalidCredentials, "上传账号已切换", "请重新确认上传账号和目标位置。")
+    }
+}
+
+internal fun overlaps(a: String, b: String): Boolean =
+    a == b || (a.endsWith('/') && b.startsWith(a)) || (b.endsWith('/') && a.startsWith(b))
+
+internal fun TransferEntity.toTask(connected: Boolean = true): TransferTask {
+    val payload = copyPayload()
+    val operation = runCatching { TransferDirection.valueOf(direction) }.getOrDefault(TransferDirection.Upload)
+    val shown = if (!connected && status in ACTIVE) TransferStatus.WaitingForNetwork
+        else runCatching { TransferStatus.valueOf(status) }.getOrDefault(TransferStatus.Failed)
+    return TransferTask(
+        id = id,
+        // Old Room rows used Copy for all three operations. A same-parent move was a rename.
+        direction = when {
+            operation != TransferDirection.Copy || payload?.deleteSource != true -> operation
+            payload.specs.singleOrNull()?.let {
+                parentPrefixOf(it.sourceKey) == parentPrefixOf(it.targetKey)
+            } == true -> TransferDirection.Rename
+            else -> TransferDirection.Move
+        },
+        displayName = displayName,
+        bucket = BucketRef(bucketName, bucketRegion),
+        key = key,
+        localUri = localUri,
+        totalBytes = totalBytes,
+        doneBytes = doneBytes,
+        bytesPerSecond = if (shown == TransferStatus.Running) bytesPerSecond else 0,
+        partsDone = partsDone,
+        partsTotal = partsTotal,
+        status = shown,
+        error = errorJson?.let { runCatching { AppJson.decodeFromString(UiErrorDto.serializer(), it).toModel() }.getOrNull() },
+        copiedLink = copiedLink,
+        createdAtMillis = createdAtMillis,
+        finishedAtMillis = finishedAtMillis,
+        batchId = batchId,
+        accountId = accountId,
+        sourceKeys = payload?.specs?.map { it.sourceKey }.orEmpty(),
+        pendingSourceDelete = payload?.readyToDelete == true && shown != TransferStatus.Completed,
+        keptBoth = payload?.keptBoth == true,
+        uploadLinkFormat = if (operation == TransferDirection.Upload && shown == TransferStatus.Completed) {
+            payloadJson?.let { runCatching { AppJson.decodeFromString(UploadPayload.serializer(), it).options.toModel().copyLinkFormat }.getOrNull() }
+        } else null,
+    )
+}

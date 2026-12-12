@@ -2,16 +2,19 @@ package app.yunxia.feature.browser
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,11 +31,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -40,6 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yunxia.core.data.AppException
 import app.yunxia.core.data.BucketRepository
@@ -84,10 +88,12 @@ class FolderPickerViewModel(
     initial: Location?,
     private val objects: ObjectRepository,
     private val bucketRepo: BucketRepository,
+    private val uploadAccountId: String? = null,
 ) : ViewModel() {
 
     private data class Local(
         val location: Location?,
+        val spaces: List<BucketSummary> = emptyList(),
         val folders: List<FileItem.Folder> = emptyList(),
         val token: String? = null,
         val loading: Boolean = false,
@@ -100,45 +106,71 @@ class FolderPickerViewModel(
     private val local = MutableStateFlow(Local(initial))
     private var generation = 0
 
-    val uiState: StateFlow<PickerUiState> = combine(local, bucketRepo.buckets, bucketRepo.loading) { l, b, bl ->
+    val uiState: StateFlow<PickerUiState> = combine(
+        local, bucketRepo.buckets, bucketRepo.loading, bucketRepo.error,
+    ) { l, b, bl, bucketError ->
         PickerUiState(
-            location = l.location, buckets = b, bucketsLoading = bl && b.isEmpty(),
+            location = l.location,
+            buckets = if (uploadAccountId == null) b else l.spaces,
+            bucketsLoading = if (uploadAccountId == null) bl && b.isEmpty() else l.loading,
             folders = l.folders, hasMore = l.token != null, loading = l.loading, loadingMore = l.loadingMore,
-            error = l.error, newFolderOpen = l.newFolderOpen, message = l.message,
+            error = if (l.location == null && uploadAccountId == null && b.isEmpty()) bucketError ?: l.error else l.error,
+            newFolderOpen = l.newFolderOpen, message = l.message,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PickerUiState(location = initial))
 
     init {
-        if (initial != null) load(initial) else viewModelScope.launch {
-            if (bucketRepo.buckets.value.isEmpty()) {
-                try { bucketRepo.refresh() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        if (initial != null) load(initial)
+        else if (uploadAccountId != null || (bucketRepo.buckets.value.isEmpty() && !bucketRepo.loading.value)) loadSpaces()
+    }
+
+    fun open(location: Location?) {
+        generation++
+        local.update { it.copy(location = location, folders = emptyList(), token = null, error = null,
+            loading = false, loadingMore = false) }
+        if (location != null) load(location) else if (uploadAccountId != null) loadSpaces()
+    }
+
+    private fun loadSpaces() {
+        val accountId = uploadAccountId
+        val gen = ++generation
+        viewModelScope.launch {
+            local.update { it.copy(loading = true, error = null) }
+            try {
+                val spaces = if (accountId == null) {
+                    bucketRepo.refresh()
+                    bucketRepo.buckets.value
+                } else bucketRepo.spacesForUpload(accountId)
+                if (gen == generation) local.update { it.copy(spaces = spaces, loading = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen == generation) local.update { it.copy(loading = false, error = e.toUi()) }
             }
         }
     }
 
-    fun open(location: Location?) {
-        local.update { it.copy(location = location, folders = emptyList(), token = null, error = null) }
-        if (location != null) load(location)
-    }
+    private suspend fun pageAt(loc: Location, token: String? = null) =
+        if (uploadAccountId == null) objects.listPage(loc, token) else objects.uploadPage(uploadAccountId, loc, token)
 
     fun up() {
         val loc = local.value.location ?: return
         open(loc.parent)
     }
 
-    fun retry() { local.value.location?.let { load(it) } }
+    fun retry() { local.value.location?.let { load(it) } ?: loadSpaces() }
 
     private fun load(location: Location) {
         val gen = ++generation
         viewModelScope.launch {
             local.update { it.copy(loading = true, error = null, folders = emptyList(), token = null) }
             try {
-                var page = objects.listPage(location)
+                var page = pageAt(location)
                 var folders = page.items.filterIsInstance<FileItem.Folder>()
                 // A page can hold only files; keep fetching a little so the picker is not misleadingly empty.
                 var guard = 0
                 while (folders.isEmpty() && page.nextToken != null && guard++ < 5) {
-                    page = objects.listPage(location, page.nextToken)
+                    page = pageAt(location, page.nextToken)
                     folders = page.items.filterIsInstance<FileItem.Folder>()
                 }
                 if (gen == generation) local.update { it.copy(folders = folders, token = page.nextToken, loading = false) }
@@ -159,14 +191,17 @@ class FolderPickerViewModel(
         viewModelScope.launch {
             local.update { it.copy(loadingMore = true) }
             try {
-                val page = objects.listPage(loc, token)
+                val page = pageAt(loc, token)
                 if (gen == generation) {
-                    local.update { it.copy(folders = it.folders + page.items.filterIsInstance<FileItem.Folder>(), token = page.nextToken, loadingMore = false) }
+                    local.update { current ->
+                        val rows = (current.folders + page.items.filterIsInstance<FileItem.Folder>()).distinctBy { it.location }
+                        current.copy(folders = rows, token = page.nextToken?.takeUnless { it == token }, loadingMore = false)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                local.update { it.copy(loadingMore = false, message = e.toUi().title) }
+                if (gen == generation) local.update { it.copy(loadingMore = false, message = e.toUi().title) }
             }
         }
     }
@@ -200,15 +235,19 @@ internal fun FolderPickerRoute(
     initial: Location?,
     onPick: (Location) -> Unit,
     onDismiss: () -> Unit,
+    searchOnly: Boolean = false,
+    uploadAccountId: String? = null,
 ) {
     val graph = LocalDataGraph.current
-    val vm: FolderPickerViewModel = viewModel(key = "picker:$title:${initial?.ossPath}") {
-        FolderPickerViewModel(initial, graph.objects, graph.buckets)
+    val vm: FolderPickerViewModel = viewModel(viewModelStoreOwner = rememberViewModelStoreOwner()) {
+        FolderPickerViewModel(initial, graph.objects, graph.buckets, uploadAccountId)
     }
     val state by vm.uiState.collectAsStateWithLifecycle()
     FolderPickerContent(
-        title = title, state = state,
-        onOpen = vm::open, onUp = vm::up, onRetry = vm::retry, onLoadMore = vm::loadMore,
+        title = title, state = state, searchOnly = searchOnly, readOnly = uploadAccountId != null,
+        onOpen = vm::open, onUp = {
+            if (searchOnly && state.location?.parent == null) onDismiss() else vm.up()
+        }, onRetry = vm::retry, onLoadMore = vm::loadMore,
         onNewFolder = { vm.showNewFolder(true) }, onNewFolderDismiss = { vm.showNewFolder(false) },
         onCreateFolder = vm::createFolder, onMessageShown = vm::messageShown,
         onPick = onPick, onDismiss = onDismiss,
@@ -230,6 +269,8 @@ internal fun FolderPickerContent(
     onMessageShown: () -> Unit = {},
     onPick: (Location) -> Unit = {},
     onDismiss: () -> Unit = {},
+    searchOnly: Boolean = false,
+    readOnly: Boolean = false,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -238,6 +279,8 @@ internal fun FolderPickerContent(
                 state.message?.let { snackbar.showSnackbar(it); onMessageShown() }
             }
             val loc = state.location
+            val wideText = LocalDensity.current.fontScale > 1.2f || LocalWindowInfo.current.containerDpSize.width < 360.dp
+            val short = LocalWindowInfo.current.containerDpSize.height < 500.dp
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surface,
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -245,30 +288,36 @@ internal fun FolderPickerContent(
                     TopAppBar(
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = {
-                            if (loc != null) IconButton(onClick = onUp) { Icon(YunxiaIcons.Back, "上一级") }
+                            if (loc != null && (!searchOnly || loc.parent != null)) IconButton(onClick = onUp) { Icon(YunxiaIcons.Back, "上一级") }
                             else IconButton(onClick = onDismiss) { Icon(YunxiaIcons.Close, "关闭") }
                         },
                         actions = {
-                            if (loc != null) IconButton(onClick = onDismiss) { Icon(YunxiaIcons.Close, "关闭") }
+                            if (loc != null && (!searchOnly || loc.parent != null)) IconButton(onClick = onDismiss) { Icon(YunxiaIcons.Close, "关闭") }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
                 },
                 bottomBar = {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                loc?.ossPath ?: "先选择一个 Bucket",
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = if (short) 2.dp else 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!short) Text(
+                                if (searchOnly) "保留当前搜索词，从所选目录开始匹配。" else loc?.ossPath ?: "先选择一个空间",
                                 style = YunxiaTheme.mono, color = YunxiaTheme.colors.mutedText,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedButton(onClick = onNewFolder, enabled = loc != null) {
-                                    Icon(YunxiaIcons.FolderPlus, null, Modifier.size(18.dp))
-                                    Text("新建文件夹", Modifier.padding(start = 8.dp))
+                                if (!searchOnly && !readOnly) {
+                                    if (wideText) IconButton(onClick = onNewFolder, enabled = loc != null) {
+                                        Icon(YunxiaIcons.FolderPlus, "新建文件夹")
+                                    } else OutlinedButton(onClick = onNewFolder, enabled = loc != null) {
+                                        Icon(YunxiaIcons.FolderPlus, null, Modifier.size(18.dp))
+                                        Text("新建文件夹", Modifier.padding(start = 8.dp))
+                                    }
                                 }
-                                Button(onClick = { loc?.let(onPick) }, enabled = loc != null, modifier = Modifier.weight(1f)) {
-                                    Text("选择此文件夹")
+                                Button(onClick = { loc?.let(onPick) }, enabled = loc != null && (!(searchOnly || readOnly) || state.error == null),
+                                    modifier = Modifier.weight(1f)) {
+                                    Text(if (searchOnly) "在此目录搜索" else "选择此文件夹")
                                 }
                             }
                         }
@@ -284,7 +333,7 @@ internal fun FolderPickerContent(
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
                     }
-                    PickerList(state, onOpen, onRetry, onLoadMore, onNewFolder)
+                    PickerList(state, onOpen, onRetry, onLoadMore, onNewFolder, searchOnly, readOnly)
                 }
             }
             if (state.newFolderOpen) {
@@ -305,11 +354,17 @@ private fun PickerList(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onNewFolder: () -> Unit,
+    searchOnly: Boolean,
+    readOnly: Boolean,
 ) {
     val loc = state.location
     val listState: LazyListState = rememberLazyListState()
     if (loc == null) {
         if (state.bucketsLoading) { SkeletonRow(count = 5); return }
+        if (state.error != null) {
+            ErrorPanel(state.error.title, state.error.message, primaryAction = YxAction("重试", onRetry))
+            return
+        }
         if (state.buckets.isEmpty()) {
             EmptyState(YunxiaIcons.Bucket, "没有可选的 Bucket", "当前账号下没有 Bucket，请先在「存储」页添加或检查权限。")
             return
@@ -337,15 +392,18 @@ private fun PickerList(
             requestId = state.error.requestId, icon = YunxiaIcons.Warning,
             primaryAction = YxAction("重试") { onRetry() },
         )
+        state.folders.isEmpty() && state.hasMore -> LoadingFooter(state.loadingMore, onLoadMore)
         state.folders.isEmpty() -> EmptyState(
-            YunxiaIcons.Folder, "这里还没有子文件夹", "可以直接选择此文件夹，或者新建一个。",
-            action = YxAction("新建文件夹") { onNewFolder() },
+            YunxiaIcons.Folder, "这里还没有子文件夹",
+            if (searchOnly) "可直接在此目录搜索，或返回上一级。" else if (readOnly) "可选择此文件夹，或返回上一级。" else "可以直接选择此文件夹，或者新建一个。",
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            action = if (searchOnly || readOnly) null else YxAction("新建文件夹") { onNewFolder() },
         )
         else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
             items(state.folders, key = { it.location.prefix }) { f ->
                 FolderRow(f, selected = false, selectionMode = false, onClick = { onOpen(f.location) })
             }
-            if (state.hasMore || state.loadingMore) item(key = "footer") { LoadingFooter() }
+            if (state.hasMore || state.loadingMore) item(key = "footer") { LoadingFooter(state.loadingMore, onLoadMore) }
         }
     }
 }

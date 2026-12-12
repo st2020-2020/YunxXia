@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,8 +67,17 @@ fun SettingsRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
-        RowTexts(title, subtitle, Modifier.weight(1f))
-        if (value != null) Text(value, Modifier.widthIn(max = 132.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
+        val stacked = LocalWindowInfo.current.containerDpSize.width < 360.dp || LocalDensity.current.fontScale > 1.18f
+        if (stacked && value != null) {
+            Column(Modifier.weight(1f)) {
+                RowTexts(title, subtitle, Modifier)
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
+            }
+        } else {
+            RowTexts(title, subtitle, Modifier.weight(1f))
+            if (value != null) Text(value, Modifier.widthIn(max = 132.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
+        }
         Icon(YunxiaIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
     }
 }

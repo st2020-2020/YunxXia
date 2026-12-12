@@ -185,7 +185,7 @@ internal fun ShortcutList(home: StorageHome, actions: BrowserActions, onRoot: ()
                 FileItem.Folder(favorite.label, target), false, false,
                 onClick = { if (target.prefix.isEmpty()) onRoot() else actions.onNavigate(target) },
                 subtitle = target.prefix.trimEnd('/').substringBeforeLast('/', "").ifEmpty { null },
-                onFavorite = { actions.onToggleFavorite(target) }, favorite = true,
+                onFavorite = { actions.onToggleFavorite(target) }, favorite = true, actions = actions,
             )
         }
     }

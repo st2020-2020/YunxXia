@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -105,13 +106,24 @@ internal fun BucketsRoute(
     onOpenPreview: (BucketRef, String) -> Unit,
     onShareLink: (BucketRef, String) -> Unit,
     onUpload: (Location) -> Unit,
+    onSearch: (Location) -> Unit,
+    chooseSpace: Boolean,
 ) {
     val graph = LocalDataGraph.current
     val vm: BucketsViewModel = viewModel { BucketsViewModel(graph.accounts, graph.buckets) }
     val state by vm.uiState.collectAsStateWithLifecycle()
     val account = state.current
-    var selected by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
-    var choosing by rememberSaveable(account?.id) { mutableStateOf(false) }
+    val id = account?.id ?: graph.accounts.current.value?.id ?: return
+    val visits = remember(id) { graph.history.observe(id) }
+    val history by visits.collectAsStateWithLifecycle()
+    val selected = history.selectedSpace?.name
+    var restored by rememberSaveable(id) { mutableStateOf(chooseSpace) }
+    var choosing by rememberSaveable(id) { mutableStateOf(chooseSpace) }
+    fun choose(target: Location, resume: Boolean) {
+        graph.history.selectSpace(id, target.bucket)
+        val destination = if (resume) visits.value.lastLocation(target.bucket) else target
+        if (destination.prefix.isNotEmpty()) onOpenLocation(destination)
+    }
     fun dismiss() {
         choosing = false
         vm.setSearching(false)
@@ -120,8 +132,7 @@ internal fun BucketsRoute(
     val actions = BucketsActions(
         onOpenLocation = {
             dismiss()
-            selected = it.bucket.name
-            if (it.prefix.isNotEmpty()) onOpenLocation(it)
+            choose(it, resume = it.prefix.isEmpty())
         },
         onAddAccount = { vm.setAccountSheet(false); onAddAccount() },
         onManageAccounts = { vm.setAccountSheet(false); onManageAccounts() },
@@ -141,9 +152,21 @@ internal fun BucketsRoute(
     }
     val index = spaceIndex(spaces, selected)
     val bucket = spaces[index].ref
+    // A new account also creates its home entry during a cross-account upload. Only restore
+    // a folder once the entry actually owns the foreground, never over the transfers page.
+    LifecycleResumeEffect(id, bucket) {
+        if (!restored) {
+            restored = true
+            val last = visits.value.lastLocation(bucket)
+            if (last.prefix.isNotEmpty()) onOpenLocation(last)
+        } else {
+            graph.history.openDirectory(id, Location(bucket))
+        }
+        onPauseOrDispose {}
+    }
     val home = StorageHome(
         spaces, index, state.shortcuts.filter { it.location.bucket == bucket },
-        onSwitch = { selected = spaces[it].ref.name },
+        onSwitch = { choose(Location(spaces[it].ref), resume = true) },
         onChoose = { choosing = true },
         onRefresh = vm::refresh,
         error = state.error?.title,
@@ -152,8 +175,8 @@ internal fun BucketsRoute(
         // Retire the previous browser and its transfer collector when the user changes spaces.
         CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
             BrowserRoute(
-                Location(bucket), onOpenLocation, {}, onOpenPreview, onShareLink, onUpload,
-                home = home, accountId = account.id,
+                Location(bucket), onOpenLocation, {}, onOpenPreview, onShareLink, onUpload, onSearch,
+                home = home,
             )
         }
     }

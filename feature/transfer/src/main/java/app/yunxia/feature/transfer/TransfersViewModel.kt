@@ -9,13 +9,11 @@ import app.yunxia.core.data.TransferStatus
 import app.yunxia.core.data.TransferTask
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,9 +25,10 @@ data class TransfersUiState(
     val failed: List<TransferTask> = emptyList(),
     val wifiThresholdMb: Int = 200,
 ) {
+    internal val groups = groupTransfers(running + finished + failed)
     val waitingForWifi: List<TransferTask> get() = running.filter { it.status == TransferStatus.WaitingForWifi }
 
-    /** True when every task in the running tab is paused, so the header offers 全部继续. */
+    /** True when every task in the active section is paused, so the header offers 全部继续. */
     val allPaused: Boolean get() = running.isNotEmpty() && running.all { it.status == TransferStatus.Paused }
 }
 
@@ -72,38 +71,53 @@ class TransfersViewModel(
         run { if (resume) transfers.resumeAll() else transfers.pauseAll() }
     }
 
-    fun pause(id: String) = run { transfers.pause(id) }
-    fun resume(id: String) = run { transfers.resume(id) }
-    fun retry(id: String) = run { transfers.retry(id) }
-
-    /**
-     * 立即下载: the contract has no "ignore Wi-Fi" switch, so this resumes the task and then reports honestly
-     * whether it actually started or is still waiting for Wi-Fi.
-     */
-    fun downloadNow(ids: List<String>) {
-        run {
-            ids.forEach { transfers.resume(it) }
-            delay(800)
-            val now = transfers.tasks.first().filter { it.id in ids }
-            _messages.send(
-                if (now.any { it.status == TransferStatus.WaitingForWifi }) "已排队，将在 Wi-Fi 下继续" else "已开始下载",
-            )
+    internal fun toggle(group: TransferGroup) = run {
+        group.active.forEach {
+            if (group.paused) transfers.resume(it.id) else if (it.status != TransferStatus.Paused) transfers.pause(it.id)
         }
     }
 
-    /** Swipe on a finished or failed row: drop the record. */
-    fun remove(id: String) {
-        removed.value = removed.value + id
+    fun retry(id: String) = run { transfers.retry(id) }
+
+    internal fun retryFailed(group: TransferGroup) = run {
+        val failed = group.failed.filterNot { it.pendingSourceDelete }
+        failed.forEach { transfers.retry(it.id) }
+        if (failed.isNotEmpty()) _messages.send(if (group.batch) "已重新排队 ${failed.size} 个失败项" else "已重新排队")
+    }
+
+    fun retrySourceDelete(id: String) = run {
+        transfers.retrySourceDelete(id)
+        _messages.send("已加入删除队列，不会重新复制")
+    }
+
+    fun keepBoth(id: String) = run {
+        transfers.keepBoth(id)
+        _messages.send("任务已结束，未继续删除原文件")
+    }
+
+    fun downloadNow(ids: List<String>) = run {
+        ids.forEach { transfers.resume(it) }
+        _messages.send("已允许使用移动网络下载")
+    }
+
+    internal fun remove(group: TransferGroup) {
+        if (group.partial || group.active.isNotEmpty()) return
+        val ids = group.tasks.map { it.id }
+        removed.value = removed.value + ids
         run {
-            transfers.cancel(id)
-            _messages.send("已移除 1 条记录")
+            try {
+                ids.forEach { transfers.cancel(it) }
+                _messages.send("已移除 1 条记录")
+            } finally {
+                removed.value = removed.value - ids.toSet()
+            }
         }
     }
 
     fun clearFinished() {
         run {
             transfers.clearFinished()
-            _messages.send("已清空记录")
+            _messages.send("已清空已完成记录")
         }
     }
 

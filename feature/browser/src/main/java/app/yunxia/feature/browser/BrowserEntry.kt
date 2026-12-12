@@ -13,8 +13,10 @@ fun BucketsScreen(
     onUpload: (Location) -> Unit,
     onAddAccount: () -> Unit,
     onManageAccounts: () -> Unit,
+    onSearch: (Location) -> Unit,
+    chooseSpace: Boolean = false,
 ) {
-    BucketsRoute(onOpenLocation, onAddAccount, onManageAccounts, onOpenPreview, onShareLink, onUpload)
+    BucketsRoute(onOpenLocation, onAddAccount, onManageAccounts, onOpenPreview, onShareLink, onUpload, onSearch, chooseSpace)
 }
 
 /**
@@ -29,8 +31,13 @@ fun BrowserScreen(
     onOpenPreview: (bucket: BucketRef, key: String) -> Unit,
     onShareLink: (bucket: BucketRef, key: String) -> Unit,
     onUpload: (Location) -> Unit,
+    onSearch: (Location) -> Unit,
+    searchMode: Boolean = false,
+    pickingShare: Boolean = false,
+    onManageHistory: () -> Unit = {},
 ) {
-    BrowserRoute(location, onNavigate, onBack, onOpenPreview, onShareLink, onUpload)
+    BrowserRoute(location, onNavigate, onBack, onOpenPreview, onShareLink, onUpload, onSearch,
+        searchMode = searchMode, pickingShare = pickingShare, onManageHistory = onManageHistory)
 }
 
 /**
@@ -43,8 +50,9 @@ fun FolderPickerDialog(
     initial: Location?,
     onPick: (Location) -> Unit,
     onDismiss: () -> Unit,
+    uploadAccountId: String? = null,
 ) {
-    FolderPickerRoute(title, initial, onPick, onDismiss)
+    FolderPickerRoute(title, initial, onPick, onDismiss, uploadAccountId = uploadAccountId)
 }
 
 /** Signed / public link with expiry, format, domain, QR code, copy and share. */

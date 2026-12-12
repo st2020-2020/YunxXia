@@ -2,6 +2,7 @@ package app.yunxia.feature.upload
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.yunxia.core.data.AccountRepository
 import app.yunxia.core.data.AppException
 import app.yunxia.core.data.ConflictPolicy
 import app.yunxia.core.data.LinkFormat
@@ -20,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -28,22 +28,30 @@ import kotlinx.coroutines.launch
 /** State of the 「新建文件夹」 dialog. */
 data class NewFolderState(val name: String = "", val busy: Boolean = false, val error: String? = null)
 
+data class UploadDestination(val accountId: String, val location: Location)
+
 data class UploadUiState(
     val target: Location,
-    /** Files handed in by the share sheet (minus the ones the user removed). Empty in picker mode. */
+    /** All chosen files stay visible so a deselected item can be included again. */
     val incoming: List<UploadItem> = emptyList(),
-    /** True when the sheet was opened with files; the source tiles are replaced by the file list. */
+    /** Every intake path goes through the same confirmation step. */
     val shareMode: Boolean = false,
     val options: UploadOptions = UploadOptions(),
     val submitting: Boolean = false,
     val newFolder: NewFolderState? = null,
+    val excluded: Set<String> = emptySet(),
+    val accountName: String = "",
+    val switching: Boolean = false,
+    val canSwitch: Boolean = false,
+    val validDestination: Boolean = true,
 ) {
-    val incomingBytes: Long get() = incoming.sumOf { it.size.coerceAtLeast(0) }
+    val selected: List<UploadItem> get() = incoming.filterNot { it.uri in excluded }
+    val incomingBytes: Long get() = selected.sumOf { it.size.coerceAtLeast(0) }
 }
 
 /** One-shot results the sheet host turns into a Toast and callbacks. */
 sealed interface UploadEvent {
-    data class Started(val count: Int) : UploadEvent
+    data class Started(val count: Int, val destination: UploadDestination) : UploadEvent
     data class FolderCreated(val location: Location) : UploadEvent
     data class Failed(val message: String) : UploadEvent
     data object Dismiss : UploadEvent
@@ -53,38 +61,46 @@ class UploadViewModel(
     private val objects: ObjectRepository,
     private val transfers: TransferRepository,
     private val settings: SettingsRepository,
-    target: Location,
+    private val accounts: AccountRepository,
+    target: UploadDestination,
     preselected: List<UploadItem>,
 ) : ViewModel() {
 
-    private val shareMode = preselected.isNotEmpty()
+    private data class Selection(val items: List<UploadItem>, val excluded: Set<String> = emptySet())
     private val targetFlow = MutableStateFlow(target)
-    private val incoming = MutableStateFlow(preselected)
+    private val incoming = MutableStateFlow(Selection(preselected.distinctBy { it.uri }))
+    private val options = MutableStateFlow(settings.settings.value.uploadOptions)
     private val submitting = MutableStateFlow(false)
+    private var submitted = false
     private val newFolder = MutableStateFlow<NewFolderState?>(null)
+    private var sourceAccount = accounts.current.value?.id
 
     val uiState: StateFlow<UploadUiState> = combine(
-        targetFlow, incoming, settings.settings.map { it.uploadOptions }, submitting, newFolder,
-    ) { t, files, options, busy, folder ->
-        UploadUiState(t, files, shareMode, options, busy, folder)
+        targetFlow, incoming, options, submitting, newFolder,
+    ) { destination, files, options, busy, folder ->
+        UploadUiState(destination.location, files.items, files.items.isNotEmpty(), options, busy, folder, files.excluded)
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
-        UploadUiState(target, preselected, shareMode, settings.settings.value.uploadOptions),
+        UploadUiState(target.location, incoming.value.items, preselected.isNotEmpty(), options.value),
     )
 
     private val _events = Channel<UploadEvent>(Channel.BUFFERED)
     val events: Flow<UploadEvent> = _events.receiveAsFlow()
 
-    fun setTarget(location: Location) {
-        targetFlow.value = location
+    fun setTarget(destination: UploadDestination) {
+        if (!submitting.value) targetFlow.value = destination
     }
 
     // ----- options (persisted to settings) -----
 
     private fun updateOptions(transform: (UploadOptions) -> UploadOptions) {
+        if (submitting.value) return
+        // The confirmation and submit action must agree even while a previous preference write is pending.
+        val chosen = transform(options.value)
+        options.value = chosen
         viewModelScope.launch {
             try {
-                settings.update { it.copy(uploadOptions = transform(it.uploadOptions)) }
+                settings.update { it.copy(uploadOptions = chosen) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -101,23 +117,45 @@ class UploadViewModel(
 
     // ----- incoming files -----
 
-    fun removeIncoming(uri: String) {
-        incoming.value = incoming.value.filterNot { it.uri == uri }
-        if (incoming.value.isEmpty()) _events.trySend(UploadEvent.Dismiss)
+    fun select(items: List<UploadItem>) {
+        if (items.isNotEmpty() && !submitting.value) incoming.value = Selection(items.distinctBy { it.uri })
     }
 
-    /** Starts uploading [items] (picked, captured or shared) with the persisted options. */
-    fun submit(items: List<UploadItem> = incoming.value) {
-        if (items.isEmpty() || submitting.value) return
+    fun toggleIncoming(uri: String) {
+        if (submitting.value) return
+        val files = incoming.value
+        val excluded = files.excluded
+        incoming.value = files.copy(excluded = if (uri in excluded) excluded - uri else excluded + uri)
+    }
+
+    /** Take a snapshot of the reviewed destination, files and options before any suspend point. */
+    fun submit(reviewed: UploadDestination) {
+        if (submitted || submitting.value || reviewed != targetFlow.value) return
+        val files = incoming.value
+        val items = files.items.filterNot { it.uri in files.excluded }
+        if (items.isEmpty()) return
+        val confirmedOptions = options.value
         submitting.value = true
         viewModelScope.launch {
             try {
-                transfers.enqueueUploads(items, targetFlow.value, uiState.value.options)
-                _events.send(UploadEvent.Started(items.size))
+                val account = accounts.accounts.value.firstOrNull { it.id == reviewed.accountId }
+                if (account == null || accounts.current.value?.id != sourceAccount ||
+                    account.manualBuckets?.contains(reviewed.location.bucket) == false) {
+                    _events.send(UploadEvent.Failed("账号或可用空间已变更，请重新选择上传位置"))
+                    return@launch
+                }
+                // Switching is deferred until the user presses the final upload button.
+                if (sourceAccount != account.id) {
+                    accounts.switchTo(account.id)
+                    sourceAccount = account.id
+                }
+                transfers.enqueueUploads(items, reviewed.location, confirmedOptions, expectedAccountId = account.id)
+                submitted = true
+                _events.send(UploadEvent.Started(items.size, reviewed))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AppException) {
-                _events.send(UploadEvent.Failed("${e.error.title}：${e.error.message}"))
+                _events.send(UploadEvent.Failed("${e.error.title}，${e.error.message}"))
             } catch (e: Exception) {
                 _events.send(UploadEvent.Failed("没能开始上传，请稍后重试"))
             } finally {
@@ -151,7 +189,12 @@ class UploadViewModel(
         newFolder.value = dialog.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                val created = objects.createFolder(targetFlow.value, dialog.name.trim())
+                val destination = targetFlow.value
+                if (destination.accountId != accounts.current.value?.id) {
+                    newFolder.value = dialog.copy(busy = false, error = "当前账号已变更，请重新选择位置")
+                    return@launch
+                }
+                val created = objects.createFolder(destination.location, dialog.name.trim())
                 newFolder.value = null
                 _events.send(UploadEvent.FolderCreated(created))
             } catch (e: CancellationException) {

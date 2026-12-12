@@ -1,18 +1,20 @@
 package app.yunxia.feature.transfer
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,199 +25,153 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.yunxia.core.data.TransferDirection
-import app.yunxia.core.data.TransferStatus
 import app.yunxia.core.data.TransferTask
+import app.yunxia.core.designsystem.component.GalleryEase
 import app.yunxia.core.designsystem.component.TransferProgressBar
+import app.yunxia.core.designsystem.format.formatBytes
+import app.yunxia.core.designsystem.format.formatShortDate
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import app.yunxia.core.designsystem.theme.YunxiaTheme
 
-/** Everything a row can ask for; wired to the ViewModel / platform by [TransfersScreen]. */
 internal class TransfersActions(
+    val onUpload: (() -> Unit)? = null,
     val onTogglePauseAll: () -> Unit = {},
-    val onPause: (String) -> Unit = {},
-    val onResume: (String) -> Unit = {},
-    val onRetry: (String) -> Unit = {},
+    val onToggle: (TransferGroup) -> Unit = {},
+    val onRetryFailed: (TransferGroup) -> Unit = {},
+    val onRetryDelete: (String) -> Unit = {},
+    val onKeepBoth: (String) -> Unit = {},
     val onDownloadNow: (List<String>) -> Unit = {},
-    val onRemove: (String) -> Unit = {},
+    val onRemove: (TransferGroup) -> Unit = {},
     val onClearFinished: () -> Unit = {},
-    val onCopyLink: (String) -> Unit = {},
+    val onCopyLinks: (TransferGroup) -> Unit = {},
     val onOpen: (TransferTask) -> Unit = {},
     val onViewLocation: (TransferTask) -> Unit = {},
+    val onViewSource: (TransferTask, String) -> Unit = { _, _ -> },
+    val onDetails: (TransferGroup) -> Unit = {},
     val onShowError: (TransferTask) -> Unit = {},
 )
 
-private fun directionIcon(d: TransferDirection): ImageVector = when (d) {
+private fun directionIcon(direction: TransferDirection) = when (direction) {
     TransferDirection.Upload -> YunxiaIcons.Upload
     TransferDirection.Download -> YunxiaIcons.Download
     TransferDirection.Delete -> YunxiaIcons.Trash
     TransferDirection.Copy -> YunxiaIcons.Copy
-}
-
-private fun directionLabel(d: TransferDirection): String = when (d) {
-    TransferDirection.Upload -> "上传"
-    TransferDirection.Download -> "下载"
-    TransferDirection.Delete -> "删除"
-    TransferDirection.Copy -> "复制"
+    TransferDirection.Move -> YunxiaIcons.FolderMove
+    TransferDirection.Rename -> YunxiaIcons.Edit
 }
 
 @Composable
-private fun DirectionCircle(direction: TransferDirection, modifier: Modifier = Modifier) {
-    val m = MaterialTheme.colorScheme
-    val (bg, fg) = when (direction) {
-        TransferDirection.Upload -> m.primaryContainer to m.onPrimaryContainer
-        TransferDirection.Download -> m.surfaceContainerHigh to m.onSurfaceVariant
-        TransferDirection.Delete -> m.errorContainer to m.onErrorContainer
-        TransferDirection.Copy -> m.secondaryContainer to m.onSecondaryContainer
-    }
-    Box(modifier.size(40.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Icon(directionIcon(direction), directionLabel(direction), Modifier.size(20.dp), tint = fg)
-    }
-}
-
-/** One task row. Stateless: the status line and buttons are derived from [task] only. */
-@Composable
-internal fun TransferRow(
-    task: TransferTask,
-    now: Long,
-    actions: TransfersActions,
-    modifier: Modifier = Modifier,
-) {
-    val error = task.error
+internal fun TransferRow(group: TransferGroup, now: Long, actions: TransfersActions) {
+    val colors = MaterialTheme.colorScheme
     val muted = YunxiaTheme.colors.mutedText
-    val inProgress = task.status == TransferStatus.Running || task.status == TransferStatus.Queued ||
-        task.status == TransferStatus.Paused || task.status == TransferStatus.WaitingForWifi
-    val rowClick = if (task.status == TransferStatus.Failed && error != null) {
-        Modifier.clickable(onClickLabel = "查看原因") { actions.onShowError(task) }
-    } else {
-        Modifier
-    }
-    Row(
-        modifier.fillMaxWidth().then(rowClick).padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        DirectionCircle(task.direction)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(task.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                pathLine(task), style = YunxiaTheme.mono.copy(fontSize = 12.sp), color = muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (inProgress) {
-                val waiting = task.status == TransferStatus.Paused || task.status == TransferStatus.WaitingForWifi
-                TransferProgressBar(
-                    fraction = progressFraction(task),
-                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-                    color = if (waiting) YunxiaTheme.colors.warning else MaterialTheme.colorScheme.primary,
-                )
+    val task = group.first
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "查看${group.operation}详情") {
+        actions.onDetails(group)
+    }.padding(horizontal = 24.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
+                Icon(directionIcon(group.direction), null, Modifier.size(21.dp))
             }
-            Text(
-                statusLine(task, now).replace(" · 还剩 ", "\n还剩 "),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (task.status == TransferStatus.Failed) MaterialTheme.colorScheme.error else muted,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            if (task.status == TransferStatus.Failed && error != null) {
-                Text(error.message, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(group.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val meta = listOfNotNull(group.operation, task.bucket.name, group.total.takeIf { it > 0 }?.let { formatBytes(it) })
+                Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            when (task.status) {
-                TransferStatus.Completed -> CompletedActions(task, actions)
-                TransferStatus.Failed -> FailedActions(task, actions)
-                else -> Unit
-            }
-        }
-        Trailing(task, actions)
-    }
-}
-
-@Composable
-private fun Trailing(task: TransferTask, actions: TransfersActions) {
-    when (task.status) {
-        TransferStatus.Running, TransferStatus.Queued ->
-            IconButton({ actions.onPause(task.id) }, Modifier.offset(x = 8.dp)) {
-                Icon(YunxiaIcons.Pause, "暂停 ${task.displayName}")
-            }
-        TransferStatus.Paused ->
-            IconButton({ actions.onResume(task.id) }, Modifier.offset(x = 8.dp)) {
-                Icon(YunxiaIcons.Play, "继续 ${task.displayName}")
-            }
-        TransferStatus.WaitingForWifi ->
-            TextButton({ actions.onDownloadNow(listOf(task.id)) }, Modifier.offset(x = 8.dp)) { Text("立即下载") }
-        else -> Unit
-    }
-}
-
-private val ActionPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-
-@Composable
-private fun CompletedActions(task: TransferTask, actions: TransfersActions) {
-    val link = task.copiedLink
-    val canOpen = task.direction == TransferDirection.Download && task.localUri != null
-    Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-        if (link != null) TextButton({ actions.onCopyLink(link) }, contentPadding = ActionPadding) { Text("复制链接") }
-        if (canOpen) TextButton({ actions.onOpen(task) }, contentPadding = ActionPadding) { Text("打开") }
-        if (task.direction != TransferDirection.Delete) {
-            TextButton({ actions.onViewLocation(task) }, contentPadding = ActionPadding) { Text("查看") }
-        }
-    }
-}
-
-@Composable
-private fun FailedActions(task: TransferTask, actions: TransfersActions) {
-    val error = task.error
-    Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-        if (error == null || error.retryable) {
-            TextButton({ actions.onRetry(task.id) }, contentPadding = ActionPadding) { Text("重试") }
-        }
-        if (error != null) {
-            TextButton({ actions.onShowError(task) }, contentPadding = ActionPadding) { Text("查看原因") }
-        }
-    }
-}
-
-/** Finished / failed row that can be swiped away in either direction. */
-@Composable
-internal fun DismissibleTransferRow(
-    task: TransferTask,
-    now: Long,
-    actions: TransfersActions,
-    modifier: Modifier = Modifier,
-) {
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { target ->
-            if (target == SwipeToDismissBoxValue.Settled) {
-                false
+            if (group.active.isNotEmpty() && !group.offline && !group.waitingForWifi && !task.pendingSourceDelete) {
+                IconButton({ actions.onToggle(group) }) {
+                    val label = if (group.paused) "继续" else "暂停"
+                    Icon(if (group.paused) YunxiaIcons.Play else YunxiaIcons.Pause, "$label ${group.title}", Modifier.size(20.dp))
+                }
             } else {
-                actions.onRemove(task.id)
-                true
+                Icon(YunxiaIcons.ChevronRight, null, Modifier.padding(horizontal = 12.dp).size(20.dp), tint = muted)
             }
-        },
-    )
+        }
+        when (group.section) {
+            TransferSection.Running -> GroupProgress(group, Modifier.padding(top = 12.dp, bottom = 20.dp))
+            TransferSection.Attention -> {
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)
+                    .clip(MaterialTheme.shapes.medium).background(colors.surfaceContainer).padding(horizontal = 16.dp)) {
+                    Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(YunxiaIcons.Info, null, Modifier.size(18.dp))
+                        Text(group.status, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(group.explanation, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium, color = muted)
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("查看并处理", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        Icon(YunxiaIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.primary)
+                    }
+                }
+            }
+            TransferSection.Finished -> {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(YunxiaIcons.Check, null, Modifier.size(18.dp))
+                    val whenDone = if (group.batch) "" else " · ${formatShortDate(task.finishedAtMillis ?: task.createdAtMillis, now)}"
+                    Text(group.status + whenDone, Modifier.weight(1f).padding(start = 6.dp),
+                        color = muted, style = MaterialTheme.typography.bodySmall)
+                    if (group.direction != TransferDirection.Delete) {
+                        TextButton({ actions.onViewLocation(task) }) { Text("查看位置") }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = colors.outlineVariant)
+    }
+}
+
+@Composable
+internal fun GroupProgress(group: TransferGroup, modifier: Modifier = Modifier) {
+    val muted = YunxiaTheme.colors.mutedText
+    val progress by animateFloatAsState(group.progress, tween(320, easing = GalleryEase), label = "传输进度")
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val summary = if (group.batch) "  ·  ${group.completed.size} / ${group.tasks.size} 项" else ""
+            Text(group.status + summary, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = muted)
+            if (!group.first.pendingSourceDelete) Text("${(progress * 100).toInt().coerceIn(0, 99)}%",
+                style = MaterialTheme.typography.titleSmall)
+        }
+        if (!group.first.pendingSourceDelete) {
+            TransferProgressBar(
+                fraction = progress,
+                modifier = Modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo(group.progress, 0f..1f) },
+                color = if (group.paused || group.waitingForWifi || group.offline) muted else MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DismissibleTransferRow(group: TransferGroup, now: Long, actions: TransfersActions) {
+    val state = rememberSwipeToDismissBoxState()
     SwipeToDismissBox(
         state = state,
-        modifier = modifier,
+        onDismiss = { actions.onRemove(group) },
         backgroundContent = {
             val swiping = state.dismissDirection != SwipeToDismissBoxValue.Settled
             Box(
-                Modifier.fillMaxSize()
-                    .background(if (swiping) MaterialTheme.colorScheme.errorContainer else Color.Transparent)
+                Modifier.fillMaxSize().background(if (swiping) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
                     .padding(horizontal = 24.dp),
                 contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                if (swiping) Icon(YunxiaIcons.Trash, "移除这条记录", tint = MaterialTheme.colorScheme.onErrorContainer)
+                if (swiping) Icon(YunxiaIcons.Trash, "移除记录")
             }
         },
     ) {
-        Surface(color = MaterialTheme.colorScheme.background) {
-            TransferRow(task, now, actions)
-        }
+        Surface(color = MaterialTheme.colorScheme.background) { TransferRow(group, now, actions) }
     }
 }

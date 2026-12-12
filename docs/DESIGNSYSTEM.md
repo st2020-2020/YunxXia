@@ -2,7 +2,7 @@
 No dependency on :core:data / :core:oss — pass plain values in. All composables take `modifier` unless noted.
 
 ## Theme (`.theme`)
-- `YunxiaTheme(darkTheme=false, dynamicColor=false, content)` — M3 scheme (light from spec, tonal dark #121318), Typography 22/16/14/13/12, Shapes 8/12/16/20/28. Dynamic colour on Android 12+.
+- `YunxiaTheme(darkTheme=false, dynamicColor=false, content)` — Gallery palette from [DESIGN_SPEC.md](DESIGN_SPEC.md), Inter with tabular figures and system fallback. Headline 31sp, title 21sp, body 16sp, metadata 14/13/12sp. Shapes 8/12/16/20/28dp. Optional dynamic colour on Android 12+.
 - `YunxiaTheme.colors: YunxiaColors` — `mutedText, divider, warning(+Container/onWarningContainer), success(+Container/on), archiveContainer/onArchiveContainer, tileFolder/Doc/Text/Archive/Video Bg+Fg, avatars[6], avatarOn`.
 - `YunxiaTheme.mono: TextStyle` / `YunxiaMono` — monospace 13sp for paths, keys, ETags.
 
@@ -15,17 +15,17 @@ No dependency on :core:data / :core:oss — pass plain values in. All composable
 
 ## Components (`.component`)
 - `class YxAction(label, onClick)` — action descriptor used below.
-- `FileTypeTile(kind: FileTileKind, modifier, size=44.dp, cornerRadius=10.dp)`; `enum FileTileKind {Folder, Image, Video, Audio, Pdf, Text, Archive, Other}` — tonal type tile (video dark + white play).
+- `FileTypeTile(kind: FileTileKind, modifier, size=44.dp, cornerRadius=10.dp)`; `enum FileTileKind {Folder, Image, Video, Audio, Pdf, Text, Archive, Other}` — neutral file tile.
 - `StatusBadge(text, tone: BadgeTone = Neutral)`; `enum BadgeTone {Neutral, Warning, Archive, Success, Error}` — exceptions only.
 - `SectionHeader(text, modifier, action: YxAction?)` — 48dp muted title with optional text button.
 - `RegionHeader(text)` — primary 13sp 32dp group header.
 - `YxSearchBar(placeholder, onClick, modifier, trailing: (@Composable () -> Unit)?)` — 56dp pill, tap-only.
 - `Breadcrumbs(items: List<String>, onClick(index), modifier, onLongClick(index))` — scrolls to end; item 0 has bucket glyph; last highlighted.
-- `ChoiceChipRow(options: List<String>, selected: Int, onSelect(Int), modifier, contentPadding)` — 8dp chips.
-- `SegmentedChoice(options, selected, onSelect, modifier)` — 40dp outlined pill.
+- `ChoiceChipRow(options: List<String>, selected: Int, onSelect(Int), modifier, contentPadding)` — scrollable pill options with 48dp minimum height.
+- `SegmentedChoice(options, selected, onSelect, modifier)` — 48dp minimum height. Measures labels and wraps options across rows when needed.
 - `TransferProgressBar(fraction, modifier, color=primary)` — 4dp.
-- `AvatarInitial(text, colorIndex, size=40.dp, modifier)` — 6 colours, index wraps.
-- `SettingsRow(icon, title, onClick, modifier, subtitle?, value?)` — chevron row.
+- `AvatarInitial(text, colorIndex, size=40.dp, modifier)` — neutral initial tile. The index is retained for compatibility.
+- `SettingsRow(icon, title, onClick, modifier, subtitle?, value?)` — chevron row with a stacked value on narrow windows and at large font scales.
 - `SwitchRow(icon, title, checked, onCheckedChange, modifier, subtitle?)` — whole row toggles (Role.Switch).
 - `KeyValueRow(label, value, modifier, mono=false, onCopy: (() -> Unit)?)`.
 - `SkeletonRow(modifier, count=1)` — shimmering placeholder rows.

@@ -4,9 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import app.yunxia.core.data.DataGraph
 import app.yunxia.core.data.DataGraphProvider
+import app.yunxia.core.data.HistoryRepository
 import app.yunxia.core.data.internal.account.AccountRepositoryImpl
 import app.yunxia.core.data.internal.account.SecretVault
-import app.yunxia.core.data.internal.bucket.AclCache
 import app.yunxia.core.data.internal.bucket.BucketRepositoryImpl
 import app.yunxia.core.data.internal.objects.ObjectRepositoryImpl
 import app.yunxia.core.data.internal.objects.PageCache
@@ -25,23 +25,24 @@ internal class DefaultDataGraph private constructor(context: Context) : DataGrap
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val store = PrefsStore(app)
-    private val aclCache = AclCache()
     private val pageCache = PageCache(File(app.cacheDir, "yunxia/pages"))
     private val database by lazy {
         Room.databaseBuilder(app, YunxiaDatabase::class.java, "yunxia.db").build()
     }
 
+    override val history = HistoryRepository(store, scope)
     override val settings = SettingsRepositoryImpl(store)
     override val accounts = AccountRepositoryImpl(app, store, SecretVault())
-    override val buckets = BucketRepositoryImpl(accounts, store, File(app.filesDir, "yunxia/buckets"), aclCache, scope)
-    val transferRepository = TransferRepositoryImpl(app, database.transfers(), accounts, settings, scope)
+    override val buckets = BucketRepositoryImpl(accounts, store, File(app.filesDir, "yunxia/buckets"), scope)
+    val transferRepository = TransferRepositoryImpl(app, database.transfers(), accounts, settings, history, scope)
     override val transfers get() = transferRepository
-    override val objects = ObjectRepositoryImpl(accounts, settings, aclCache, pageCache) { transferRepository }
+    override val objects = ObjectRepositoryImpl(accounts, settings, pageCache) { transferRepository }
     override val appLock = AppLockImpl(settings, scope)
-    val transferEngine = TransferEngine(app, transferRepository, accounts, settings, aclCache, pageCache)
+    val transferEngine = TransferEngine(app, transferRepository, accounts, settings, pageCache)
 
     init {
         accounts.onRemoved = { id ->
+            history.forget(id)
             pageCache.forget(id)
             scope.launch {
                 buckets.forget(id)

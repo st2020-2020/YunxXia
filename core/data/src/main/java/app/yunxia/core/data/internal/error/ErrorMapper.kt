@@ -144,7 +144,7 @@ internal object ErrorMapper {
     private fun network(e: OssException?) = UiError(
         kind = ErrorKind.Network,
         title = "网络连接失败",
-        message = "无法连接到 OSS。请检查网络是否可用，然后重试。",
+        message = "无法连接到 OSS，请检查网络后重试。",
         retryable = true,
     )
 
@@ -183,7 +183,7 @@ internal object ErrorMapper {
             else -> "没有读取这个文件的权限"
         }
         val listBucketsHint = if (action.contains("ListBuckets")) {
-            " 如果不想授予这个权限，也可以在添加账号时的「高级选项」里只填写要访问的 Bucket。"
+            " 也可以在添加账号时选择「指定空间」，填写有权访问的空间名称，无需授予此权限。"
         } else ""
         return UiError(
             kind = ErrorKind.AccessDenied,

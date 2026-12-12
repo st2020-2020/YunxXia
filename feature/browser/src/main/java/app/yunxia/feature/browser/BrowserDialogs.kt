@@ -1,25 +1,17 @@
 package app.yunxia.feature.browser
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -32,13 +24,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -48,7 +39,6 @@ import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.Location
 import app.yunxia.core.designsystem.component.ConfirmDialog
 import app.yunxia.core.designsystem.component.KeyValueRow
-import app.yunxia.core.designsystem.component.SectionHeader
 import app.yunxia.core.designsystem.component.rememberCopier
 import app.yunxia.core.designsystem.format.formatBytes
 import app.yunxia.core.designsystem.format.formatShortDate
@@ -68,15 +58,15 @@ internal fun BrowserOverlays(state: BrowserUiState, actions: BrowserActions, thu
             onConfirm = actions.onCreateFolder, onDismiss = actions.onDismissDialog,
         )
         is BrowserDialog.Rename -> NameDialog(
-            title = "重命名", initial = d.file.name, confirmText = "重命名", label = "新名称",
-            selectBaseName = true, current = d.file.name,
+            title = "重命名", initial = d.file.name, confirmText = "开始重命名", label = "新名称",
+            selectBaseName = d.file is FileItem.File, current = d.file.name,
             onConfirm = { actions.onRename(d.file, it) }, onDismiss = actions.onDismissDialog,
         )
         is BrowserDialog.Delete -> DeleteDialog(d, actions)
         is BrowserDialog.DownloadConfirm -> DownloadConfirmDialog(d, actions)
         is BrowserDialog.PickTarget -> FolderPickerDialog(
             title = if (d.move) "移动到" else "复制到",
-            initial = state.location,
+            initial = d.items.singleOrNull()?.parentLocation() ?: state.searchLocation,
             onPick = actions.onTargetPicked,
             onDismiss = actions.onDismissDialog,
         )
@@ -118,7 +108,10 @@ internal fun NameDialog(
                 label = { Text(label) },
                 singleLine = true,
                 isError = error != null && touched,
-                supportingText = { if (error != null && touched) Text(error) },
+                supportingText = {
+                    if (error != null && touched) Text(error)
+                    else if (current != null) Text("任务将在后台处理。完成后，原路径将不再可用。")
+                },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
@@ -270,14 +263,16 @@ internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, acti
     val d = detail.details
     val copy = rememberCopier("oss")
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = actions.onCloseDetail, sheetState = sheetState) {
+    var attributes by rememberSaveable(file.key) { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = actions.onCloseDetail, sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                FileThumb(file, thumbnails, px = 192, modifier = Modifier.size(64.dp), tileSize = 64.dp, corner = 12.dp)
+                FileThumb(file, thumbnails, px = 144, modifier = Modifier.size(48.dp), tileSize = 48.dp, corner = 12.dp)
                 Column(Modifier.weight(1f)) {
                     Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val dims = d?.imageSize?.let { " · ${it.first} × ${it.second}" } ?: ""
@@ -287,31 +282,34 @@ internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, acti
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp)) {
-                RoundAction(YunxiaIcons.Eye, "预览", false, Modifier.weight(1f)) { actions.onCloseDetail(); actions.onOpenPreview(file) }
-                RoundAction(YunxiaIcons.Share, "分享链接", true, Modifier.weight(1f)) { actions.onCloseDetail(); actions.onShareLink(file) }
-                RoundAction(YunxiaIcons.Download, "下载", false, Modifier.weight(1f)) { actions.onDownload(file) }
-                RoundAction(YunxiaIcons.Copy, "复制路径", false, Modifier.weight(1f)) { actions.onCloseDetail(); actions.onCopyPath(file) }
+            val parent = file.parentLocation()
+            Text("${parent.bucket.name} / ${parent.prefix}", color = YunxiaTheme.colors.mutedText,
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = YunxiaTheme.colors.divider)
+            SheetRow(YunxiaIcons.Eye, "预览") { actions.onCloseDetail(); actions.onOpenPreview(file) }
+            SheetRow(YunxiaIcons.Share, "分享链接") { actions.onCloseDetail(); actions.onShareLink(file) }
+            SheetRow(YunxiaIcons.Star, if (favorite) "移出常用" else "加入常用") {
+                actions.onCloseDetail()
+                actions.onToggleFileFavorite(file.key)
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ActionChip(if (favorite) "移出常用" else "加入常用", YunxiaIcons.Star) {
-                    actions.onCloseDetail()
-                    actions.onToggleFileFavorite(file.key)
-                }
-                ActionChip("重命名", YunxiaIcons.Edit) { actions.onShowRename(file) }
-                ActionChip("移动到", YunxiaIcons.FolderMove) { actions.onPick(true, listOf(file)) }
-                ActionChip("复制到", YunxiaIcons.Copy) { actions.onPick(false, listOf(file)) }
-                ActionChip("删除", YunxiaIcons.Trash, destructive = true) { actions.onDelete(listOf(file)) }
+            SheetRow(YunxiaIcons.Edit, "重命名") { actions.onShowRename(file) }
+            SheetRow(YunxiaIcons.FolderMove, "移动到") { actions.onPick(true, listOf(file)) }
+            SheetRow(YunxiaIcons.Folder, "在所在目录中查看") {
+                actions.onCloseDetail()
+                actions.onNavigate(parent)
             }
-            SectionHeader("属性", Modifier.padding(top = 8.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = YunxiaTheme.colors.divider)
+            SheetRow(YunxiaIcons.Download, "下载") { actions.onCloseDetail(); actions.onDownload(file) }
+            SheetRow(YunxiaIcons.Copy, "复制到") { actions.onPick(false, listOf(file)) }
+            SheetRow(YunxiaIcons.Link, "复制路径") { actions.onCloseDetail(); actions.onCopyPath(file) }
+            SheetRow(YunxiaIcons.Trash, "删除") { actions.onDelete(listOf(file)) }
+            SheetRow(YunxiaIcons.Info, if (attributes) "收起属性" else "查看属性") { attributes = !attributes }
+            if (!attributes) return@Column
             val path = "oss://${file.bucket.name}/${file.key}"
             KeyValueRow("路径", path, mono = true, onCopy = { copy(path) })
             when {
                 d != null -> {
-                    KeyValueRow("访问权限", aclLabel(d.effectiveAcl) + if (d.effectiveAcl != Acl.Default) "（继承自 Bucket）" else "")
+                    KeyValueRow("访问权限", aclLabel(d.effectiveAcl))
                     if (d.effectiveAcl == Acl.PublicRead || d.effectiveAcl == Acl.PublicReadWrite) {
                         Text(
                             "任何人都可以不经签名直接访问这个文件，请确认里面没有敏感内容。",
@@ -324,10 +322,8 @@ internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, acti
                     file.lastModifiedMillis?.let { KeyValueRow("修改时间", fullDateTime(it)) }
                     KeyValueRow("类型", d.contentType ?: fileKindLabel(file.name, null))
                     (d.file.eTag ?: file.eTag)?.let { tag -> KeyValueRow("ETag", tag.trim('"'), mono = true, onCopy = { copy(tag.trim('"')) }) }
-                    KeyValueRow(
-                        "元数据",
-                        if (d.userMeta.isEmpty()) "无" else d.userMeta.entries.joinToString("\n") { "${it.key}: ${it.value}" },
-                        mono = d.userMeta.isNotEmpty(),
+                    if (d.userMeta.isNotEmpty()) KeyValueRow(
+                        "元数据", d.userMeta.entries.joinToString("\n") { "${it.key}: ${it.value}" }, mono = true,
                     )
                 }
                 detail.loading -> {
@@ -348,34 +344,4 @@ internal fun DetailSheet(detail: DetailState, thumbnails: ThumbnailSource?, acti
             }
         }
     }
-}
-
-@Composable
-private fun RoundAction(icon: ImageVector, label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            Modifier.size(56.dp).clip(CircleShape).background(
-                if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, tint = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-    }
-}
-
-@Composable
-private fun ActionChip(label: String, icon: ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
-    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-    AssistChip(
-        onClick = onClick,
-        label = { Text(label, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
-        leadingIcon = { Icon(icon, null, tint = tint, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-        shape = RoundedCornerShape(8.dp),
-    )
 }

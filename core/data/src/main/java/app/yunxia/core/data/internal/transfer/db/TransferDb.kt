@@ -45,8 +45,11 @@ internal data class TransferEntity(
 
 @Dao
 internal interface TransferDao {
-    @Query("SELECT * FROM transfers ORDER BY createdAtMillis DESC")
-    fun observeAll(): Flow<List<TransferEntity>>
+    @Query("SELECT * FROM transfers WHERE accountId = :accountId ORDER BY createdAtMillis DESC")
+    fun observeAccount(accountId: String): Flow<List<TransferEntity>>
+
+    @Query("SELECT * FROM transfers WHERE accountId = :accountId")
+    suspend fun forAccount(accountId: String): List<TransferEntity>
 
     @Query("SELECT * FROM transfers WHERE id = :id")
     suspend fun get(id: String): TransferEntity?
@@ -89,6 +92,22 @@ internal interface TransferDao {
     @Query("UPDATE transfers SET `key` = :key, displayName = :displayName, mimeType = :mimeType, totalBytes = :totalBytes WHERE id = :id")
     suspend fun retarget(id: String, key: String, displayName: String, mimeType: String?, totalBytes: Long)
 
+    @Query(
+        "UPDATE transfers SET status = :status, wifiOnly = :wifiOnly, errorJson = NULL, " +
+            "doneBytes = CASE WHEN :previous = 'Failed' AND direction = 'Upload' THEN 0 ELSE doneBytes END, " +
+            "finishedAtMillis = NULL, bytesPerSecond = 0 WHERE id = :id AND status = :previous",
+    )
+    suspend fun restart(id: String, previous: String, status: String, wifiOnly: Boolean): Int
+
+    @Query("UPDATE transfers SET payloadJson = :payload WHERE id = :id AND status = 'Running'")
+    suspend fun prepareCleanup(id: String, payload: String): Int
+
+    @Query(
+        "UPDATE transfers SET payloadJson = :payload, status = 'Completed', errorJson = NULL, " +
+            "finishedAtMillis = :now, bytesPerSecond = 0 WHERE id = :id AND status = 'Failed'",
+    )
+    suspend fun keepBoth(id: String, payload: String, now: Long): Int
+
     @Query("UPDATE transfers SET localUri = :localUri WHERE id = :id")
     suspend fun setLocalUri(id: String, localUri: String?)
 
@@ -101,11 +120,16 @@ internal interface TransferDao {
     @Query("DELETE FROM transfers WHERE id = :id")
     suspend fun delete(id: String)
 
-    @Query("DELETE FROM transfers WHERE status IN (:statuses)")
-    suspend fun deleteWithStatus(statuses: List<String>)
+    /** A mixed batch must keep its successes while the remaining uploads can still be retried. */
+    @Query(
+        "DELETE FROM transfers WHERE accountId = :accountId AND status IN ('Completed', 'Cancelled') " +
+            "AND (batchId IS NULL OR batchId NOT IN (SELECT batchId FROM transfers " +
+            "WHERE accountId = :accountId AND batchId IS NOT NULL AND status NOT IN ('Completed', 'Cancelled')))",
+    )
+    suspend fun clearFinished(accountId: String)
 
-    @Query("DELETE FROM transfers WHERE accountId = :accountId AND status IN (:statuses)")
-    suspend fun deleteForAccount(accountId: String, statuses: List<String>)
+    @Query("DELETE FROM transfers WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
 }
 
 @Database(entities = [TransferEntity::class], version = 1, exportSchema = true)

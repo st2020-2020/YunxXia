@@ -12,13 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yunxia.core.data.FileItem
@@ -71,8 +70,7 @@ internal fun MarkdownPane(
     file: FileItem.File?,
     urls: PreviewUrls,
     fontScale: Float,
-    topInset: Dp,
-    bottomInset: Dp,
+    list: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -80,12 +78,12 @@ internal fun MarkdownPane(
 
     SelectionContainer(modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(), state = list,
             contentPadding = PaddingValues(
                 start = 24.dp,
                 end = 24.dp,
-                top = topInset + 8.dp,
-                bottom = bottomInset + 16.dp,
+                top = 16.dp,
+                bottom = 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -95,8 +93,8 @@ internal fun MarkdownPane(
                     is MdBlock.Paragraph -> Text(
                         text = buildInlineAnnotated(block.inlines, uriHandler),
                         color = PreviewColors.OnBackground,
-                        fontSize = (15.5f * fontScale).sp,
-                        lineHeight = (25f * fontScale).sp,
+                        fontSize = (17f * fontScale).sp,
+                        lineHeight = (28f * fontScale).sp,
                     )
                     is MdBlock.CodeBlock -> CodeCard(block, fontScale, onCopy = { copyCode(block.code) })
                     is MdBlock.Quote -> QuoteBlock(block, fontScale, uriHandler)
@@ -131,13 +129,13 @@ private fun HeadingBlock(
     uriHandler: androidx.compose.ui.platform.UriHandler,
 ) {
     val size = when (heading.level) {
-        1 -> 24f
-        2 -> 20.5f
+        1 -> 27f
+        2 -> 21f
         3 -> 18f
         4 -> 16.5f
         else -> 15.5f
     } * fontScale
-    val topPad = if (heading.level <= 2) 10.dp else 4.dp
+    val topPad = if (heading.level == 2) 16.dp else 4.dp
     Column(Modifier.fillMaxWidth().padding(top = topPad)) {
         Text(
             text = buildInlineAnnotated(heading.inlines, uriHandler),
@@ -146,10 +144,6 @@ private fun HeadingBlock(
             lineHeight = (size * 1.35f).sp,
             fontWeight = FontWeight.SemiBold,
         )
-        if (heading.level <= 2) {
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(thickness = 1.dp, color = MdBorder)
-        }
     }
 }
 
@@ -237,7 +231,7 @@ private fun ListItemBlock(
         Text(
             text = buildInlineAnnotated(item.inlines, uriHandler),
             color = PreviewColors.OnBackground,
-            fontSize = (15.5f * fontScale).sp,
+            fontSize = (17f * fontScale).sp,
             lineHeight = (24f * fontScale).sp,
             modifier = Modifier.weight(1f),
         )

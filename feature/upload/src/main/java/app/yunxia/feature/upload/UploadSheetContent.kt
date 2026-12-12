@@ -2,16 +2,22 @@ package app.yunxia.feature.upload
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -19,32 +25,35 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yunxia.core.data.ConflictPolicy
 import app.yunxia.core.data.LinkFormat
 import app.yunxia.core.data.NamingRule
-import app.yunxia.core.data.UploadItem
 import app.yunxia.core.designsystem.component.ChoiceChipRow
 import app.yunxia.core.designsystem.component.ConfirmDialog
 import app.yunxia.core.designsystem.component.FileTileKind
 import app.yunxia.core.designsystem.component.FileTypeTile
+import app.yunxia.core.designsystem.component.InfoBanner
 import app.yunxia.core.designsystem.component.SwitchRow
 import app.yunxia.core.designsystem.format.formatBytes
 import app.yunxia.core.designsystem.format.formatCount
@@ -56,6 +65,8 @@ import coil3.compose.AsyncImage
 /** Callbacks of the sheet; the host wires them to launchers and the ViewModel. */
 internal class UploadActions(
     val onChangeTarget: () -> Unit = {},
+    val onChangeAccount: () -> Unit = {},
+    val onChangeSpace: () -> Unit = {},
     val onPickMedia: () -> Unit = {},
     val onPickFiles: () -> Unit = {},
     val onTakePhoto: () -> Unit = {},
@@ -65,7 +76,7 @@ internal class UploadActions(
     val onStorage: (StorageClass) -> Unit = {},
     val onCompress: (Boolean) -> Unit = {},
     val onCopyFormat: (LinkFormat?) -> Unit = {},
-    val onRemoveIncoming: (String) -> Unit = {},
+    val onToggleIncoming: (String) -> Unit = {},
     val onSubmit: () -> Unit = {},
     val onFolderName: (String) -> Unit = {},
     val onFolderConfirm: () -> Unit = {},
@@ -99,28 +110,70 @@ internal fun UploadSheetContent(
     nowMillis: Long,
     modifier: Modifier = Modifier,
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val selection = state.selected
+    val confirm = state.shareMode
+    val scroll = rememberScrollState()
+    val compact = LocalWindowInfo.current.containerDpSize.height < 700.dp || LocalDensity.current.fontScale > 1.2f
+    val scrolled by remember { derivedStateOf { scroll.value > 0 } }
     Column(modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            TargetRow(state.target.ossPath, actions.onChangeTarget)
-            if (state.shareMode) {
-                IncomingList(state, actions.onRemoveIncoming)
-            } else {
-                SourceTiles(actions)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+            Text(if (confirm) "确认上传" else "上传文件", style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
+            if (confirm) IncomingList(state, actions.onToggleIncoming) else SourceTiles(actions)
+            Text("上传到", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            DestinationRow(YunxiaIcons.Key, "账号", state.accountName, actions.onChangeAccount,
+                enabled = state.canSwitch && confirm && !state.submitting)
+            DestinationRow(YunxiaIcons.Bucket, "空间", state.target.bucket.name, actions.onChangeSpace, !state.submitting)
+            DestinationRow(YunxiaIcons.Folder, "目录", state.target.prefix.ifEmpty { "根目录" }, actions.onChangeTarget, !state.submitting)
+            if (state.switching && state.validDestination) {
+                InfoBanner(YunxiaIcons.Info, "确认上传后，存储页也会切换到「${state.accountName}」。")
             }
-            HorizontalDivider(Modifier.padding(top = 8.dp), color = YunxiaTheme.colors.divider)
-            OptionsSection(state, actions, nowMillis)
-            Text(
-                "照片和视频通过系统照片选择器选取，云匣不需要读取你的整个相册。",
-                style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            )
+            if (!state.validDestination) {
+                InfoBanner(YunxiaIcons.Warning, "上传位置不可用，请重新选择账号和空间。")
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = YunxiaTheme.colors.divider)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !state.submitting) { expanded = !expanded }
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("上传选项", style = MaterialTheme.typography.bodyLarge)
+                    val policy = when (state.options.conflict) {
+                        ConflictPolicy.AutoRename -> "同名文件自动加序号，保留原文件"
+                        ConflictPolicy.Overwrite -> "将覆盖同名文件，请确认目标位置"
+                        ConflictPolicy.Skip -> "跳过同名文件"
+                    }
+                    Text(policy, color = if (state.options.conflict == ConflictPolicy.Overwrite) MaterialTheme.colorScheme.onSurface
+                        else YunxiaTheme.colors.mutedText, style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(if (expanded) YunxiaIcons.ChevronDown else YunxiaIcons.ChevronRight,
+                    if (expanded) "收起" else "展开", Modifier.size(19.dp))
+            }
+            if (expanded && !state.submitting) OptionsSection(state, actions, nowMillis)
         }
-        if (state.shareMode) {
+        if (confirm) {
+            if (compact || expanded || scrolled) {
+                // The editable rows can leave the viewport in landscape or with enlarged text.
+                val path = "${state.accountName}  ·  ${state.target.bucket.name} / ${state.target.prefix.ifEmpty { "根目录" }}"
+                Text(path, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
+                    .horizontalScroll(rememberScrollState()), textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1)
+            }
             Button(
                 onClick = actions.onSubmit,
-                enabled = state.incoming.isNotEmpty() && !state.submitting,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(52.dp),
-            ) { Text("上传 ${state.incoming.size} 个文件") }
+                enabled = selection.isNotEmpty() && !state.submitting && state.validDestination,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).heightIn(min = 54.dp),
+            ) {
+                Text(when {
+                    state.submitting -> "正在加入队列…"
+                    selection.isEmpty() -> "请选择文件"
+                    else -> "上传 ${selection.size} 项"
+                })
+            }
         }
     }
     state.newFolder?.let { dialog ->
@@ -147,16 +200,25 @@ internal fun UploadSheetContent(
 }
 
 @Composable
-private fun TargetRow(ossPath: String, onChange: () -> Unit) {
+private fun DestinationRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit, enabled: Boolean) {
+    val stack = LocalDensity.current.fontScale > 1.25f || LocalWindowInfo.current.containerDpSize.width < 350.dp
     Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClickLabel = "更改$label", onClick = onClick) else Modifier)
+            .padding(horizontal = 24.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("上传到", style = MaterialTheme.typography.titleLarge)
-            Text(ossPath, color = YunxiaTheme.colors.mutedText, style = YunxiaTheme.mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, Modifier.size(21.dp))
+        if (stack) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText)
+                Text(value, style = MaterialTheme.typography.bodyLarge)
+            }
+        } else {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
+            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
         }
-        TextButton(onChange) { Text("更改") }
+        if (enabled) Icon(YunxiaIcons.ChevronRight, "更改$label", Modifier.size(18.dp), tint = YunxiaTheme.colors.mutedText)
     }
 }
 
@@ -183,63 +245,56 @@ private fun SourceTile(icon: ImageVector, label: String, onClick: () -> Unit, mo
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+            Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+        ) { Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface) }
         Text(
-            label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
 
 @Composable
-private fun IncomingList(state: UploadUiState, onRemove: (String) -> Unit) {
-    val shown = state.incoming.take(MAX_LISTED_FILES)
-    val more = state.incoming.size - shown.size
-    Column(Modifier.padding(top = 8.dp)) {
-        Text(
-            "${formatCount(state.incoming.size.toLong())} 个文件 · 共 ${formatBytes(state.incomingBytes)}",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        )
-        shown.forEach { IncomingRow(it, onRemove) }
-        if (more > 0) {
-            Text(
-                "还有 $more 个文件",
-                style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
+private fun IncomingList(state: UploadUiState, onToggle: (String) -> Unit) {
+    val selected = state.selected
+    val short = LocalWindowInfo.current.containerDpSize.height < 480.dp
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val label = if (selected.isNotEmpty() && selected.all { tileKindFor(it.mimeType, it.displayName) == FileTileKind.Image })
+            "张照片" else "个文件"
+        Text("${formatCount(selected.size.toLong())} $label", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (selected.isNotEmpty() && selected.all { it.size >= 0 }) {
+            Text(formatBytes(state.incomingBytes), style = MaterialTheme.typography.bodyMedium, color = YunxiaTheme.colors.mutedText)
         }
     }
-}
-
-@Composable
-private fun IncomingRow(item: UploadItem, onRemove: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 24.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val kind = tileKindFor(item.mimeType, item.displayName)
-        Box(Modifier.size(44.dp)) {
-            FileTypeTile(kind)
-            if (kind == FileTileKind.Image) {
-                AsyncImage(
-                    model = item.uri, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
-                )
+    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(state.incoming, key = { it.uri }) { file ->
+            val checked = file.uri !in state.excluded
+            val kind = tileKindFor(file.mimeType, file.displayName)
+            Column(
+                Modifier.width(104.dp).clip(RoundedCornerShape(12.dp))
+                    .toggleable(checked, enabled = !state.submitting, role = Role.Checkbox, onValueChange = { onToggle(file.uri) }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.fillMaxWidth().height(if (short) 52.dp else 104.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
+                    contentAlignment = Alignment.Center) {
+                    FileTypeTile(kind, size = 46.dp)
+                    if (kind == FileTileKind.Image) AsyncImage(
+                        model = file.uri, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(if (short) 52.dp else 104.dp),
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(if (checked) YunxiaIcons.CheckCircle else YunxiaIcons.Plus, null, Modifier.size(18.dp),
+                        tint = if (checked) MaterialTheme.colorScheme.primary else YunxiaTheme.colors.mutedText)
+                    Text(file.displayName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
             }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(item.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (item.size > 0) formatBytes(item.size) else "大小未知",
-                style = MaterialTheme.typography.bodySmall, color = YunxiaTheme.colors.mutedText,
-            )
-        }
-        IconButton({ onRemove(item.uri) }) {
-            Icon(YunxiaIcons.Close, "移除 ${item.displayName}", Modifier.size(20.dp), tint = YunxiaTheme.colors.mutedText)
         }
     }
 }

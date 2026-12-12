@@ -51,6 +51,7 @@ import coil3.request.crossfade
 
 /** Source of presigned/processed URLs; the real one wraps ObjectRepository, previews use a fake. */
 internal interface PreviewUrls {
+    val cacheOwner: String get() = ""
     fun imageUrl(file: FileItem.File, original: Boolean): String
     fun thumbnailUrl(file: FileItem.File, sizePx: Int): String?
     fun thumbnailCacheKey(file: FileItem.File, sizePx: Int): String
@@ -68,6 +69,8 @@ internal fun ImagePage(
     onTap: () -> Unit,
     onZoomedChange: (Boolean) -> Unit,
     onTryArchived: () -> Unit,
+    onOpened: (String) -> Unit,
+    onFailed: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (needsThaw(file.storageClass) && !ignoreArchive) {
@@ -78,19 +81,22 @@ internal fun ImagePage(
     var attempt by remember(file.key) { mutableIntStateOf(0) }
     var loading by remember(file.key, original, attempt) { mutableStateOf(true) }
     var failed by remember(file.key, original, attempt) { mutableStateOf(false) }
+    var loaded by remember(file.key, original, attempt) { mutableStateOf(false) }
 
     LaunchedEffect(isCurrent) { if (!isCurrent) zoom.reset() }
+    LaunchedEffect(isCurrent, loaded) { if (isCurrent && loaded) onOpened(file.key) }
+    LaunchedEffect(isCurrent, failed) { if (isCurrent) onFailed(failed) }
     LaunchedEffect(zoom.isZoomed, isCurrent) { if (isCurrent) onZoomedChange(zoom.isZoomed) }
 
     val context = LocalContext.current
-    val url = remember(file.key, original, attempt) { urls.imageUrl(file, original) }
-    val cacheKey = imageCacheKey(file, original)
+    val url = remember(file.key, original, attempt) { runCatching { urls.imageUrl(file, original) }.getOrNull() }
+    val cacheKey = urls.cacheOwner + "/" + imageCacheKey(file, original)
     val request = remember(url, cacheKey) {
         ImageRequest.Builder(context)
             .data(url)
             .memoryCacheKey(cacheKey)
             .diskCacheKey(cacheKey)
-            .apply { if (original) placeholderMemoryCacheKey(imageCacheKey(file, false)) }
+            .apply { if (original) placeholderMemoryCacheKey(urls.cacheOwner + "/" + imageCacheKey(file, false)) }
             .size(if (original) 4096 else 2048, if (original) 4096 else 2048)
             .crossfade(true)
             .build()
@@ -106,6 +112,7 @@ internal fun ImagePage(
                 onState = { s ->
                     loading = s is AsyncImagePainter.State.Loading
                     failed = s is AsyncImagePainter.State.Error
+                    loaded = s is AsyncImagePainter.State.Success
                 },
             )
         }
@@ -211,7 +218,7 @@ internal fun Filmstrip(
                     .clickable(role = Role.Button) { onSelect(i) }
                     .semantics { contentDescription = "第 ${i + 1} 张：${f.name}" },
             ) {
-                val thumb = urls.thumbnailUrl(f, 160)
+                val thumb = remember(f) { runCatching { urls.thumbnailUrl(f, 160) }.getOrNull() }
                 if (thumb == null) {
                     Box(Modifier.fillMaxSize().background(Color(0xFF2B2F3A)))
                 } else {

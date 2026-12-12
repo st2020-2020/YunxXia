@@ -82,35 +82,35 @@ private val PreviewState = TransfersUiState(
 )
 
 @Composable
-private fun PreviewHost(state: TransfersUiState, tab: Int) {
+private fun PreviewHost(state: TransfersUiState) {
     YunxiaTheme {
         Surface {
             val snackbar = remember { SnackbarHostState() }
-            TransfersContent(state, tab, {}, TransfersActions(), snackbar, NOW)
+            TransfersContent(state, TransfersActions(onUpload = {}), snackbar, NOW)
         }
     }
 }
 
 @TransferPreviews
 @Composable
-private fun RunningPreview() = PreviewHost(PreviewState, TAB_RUNNING)
+private fun RunningPreview() = PreviewHost(PreviewState)
 
 @TransferPreviews
 @Composable
 private fun PausedAllPreview() =
-    PreviewHost(PreviewState.copy(running = PreviewRunning.map { it.copy(status = TransferStatus.Paused) }), TAB_RUNNING)
+    PreviewHost(PreviewState.copy(running = PreviewRunning.map { it.copy(status = TransferStatus.Paused) }))
 
 @TransferPreviews
 @Composable
-private fun FinishedPreview() = PreviewHost(PreviewState, TAB_FINISHED)
+private fun FinishedPreview() = PreviewHost(PreviewState.copy(running = emptyList(), failed = emptyList()))
 
 @TransferPreviews
 @Composable
-private fun FailedPreview() = PreviewHost(PreviewState, TAB_FAILED)
+private fun FailedPreview() = PreviewHost(PreviewState.copy(running = emptyList(), finished = emptyList()))
 
 @TransferPreviews
 @Composable
-private fun EmptyPreview() = PreviewHost(TransfersUiState(loaded = true), TAB_FAILED)
+private fun EmptyPreview() = PreviewHost(TransfersUiState(loaded = true))
 
 @TransferPreviews
 @Composable

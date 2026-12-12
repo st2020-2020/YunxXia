@@ -1,6 +1,7 @@
 package app.yunxia.feature.preview
 
 import androidx.compose.runtime.Composable
+import app.yunxia.core.data.Location
 import app.yunxia.core.oss.BucketRef
 
 /**
@@ -13,6 +14,7 @@ fun PreviewScreen(
     key: String,
     onBack: () -> Unit,
     onShareLink: (bucket: BucketRef, key: String) -> Unit,
+    onShowLocation: (Location) -> Unit = {},
 ) {
-    PreviewHost(bucket, key, onBack, onShareLink)
+    PreviewHost(bucket, key, onBack, onShareLink, onShowLocation)
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yunxia.core.designsystem.component.GalleryEase
@@ -35,7 +36,7 @@ internal fun GalleryNavigation(tabs: List<Tab>, selected: Int, transferCount: In
             val cell = maxWidth / tabs.size
             val position by animateDpAsState(cell * selected.coerceAtLeast(0), tween(360, easing = GalleryEase))
             Box(Modifier.matchParentSize()) {
-                Box(Modifier.offset(x = position).width(cell).fillMaxHeight().background(scheme.surface, CircleShape)
+                Box(Modifier.offset { IntOffset(position.roundToPx(), 0) }.width(cell).fillMaxHeight().background(scheme.surface, CircleShape)
                     .border(.5.dp, scheme.outlineVariant, CircleShape))
             }
             Row(Modifier.fillMaxWidth().selectableGroup()) {

@@ -49,6 +49,14 @@ jobs:
           YUNXIA_KEY_PASSWORD: ${{ secrets.YUNXIA_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug :app:assembleBeta testDebugUnitTest --stacktrace
 
+      - name: Check tagged APK version
+        if: github.ref_type == 'tag' && endsWith(github.ref_name, '-beta')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          META=app/build/outputs/apk/beta/output-metadata.json
+          test "v$(jq -r '.elements[0].versionName' "$META")" = "$TAG"
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -79,6 +87,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out release notes
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Download beta APK
         uses: actions/download-artifact@v8
         with:
@@ -92,15 +105,23 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           VERSION="${TAG#v}"
-          SRC=$(ls dist/*.apk | head -n 1)
           APK="dist/yunxia-${VERSION}.apk"
-          cp "$SRC" "$APK"
+          cp dist/app-beta.apk "$APK"
+          (cd dist && sha256sum "yunxia-${VERSION}.apk") > "$APK.sha256"
+          awk -v heading="[$VERSION]" '
+            $1 == "##" { if (found) exit; found = ($2 == heading); next }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          NOTES=(--generate-notes)
+          if grep -q '[^[:space:]]' release-notes.md; then
+            NOTES=(--notes-file release-notes.md)
+          fi
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --repo "$REPO" --clobber
+            gh release upload "$TAG" "$APK" "$APK.sha256" --repo "$REPO" --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$APK" "$APK.sha256" \
               --repo "$REPO" \
               --title "云匣 ${VERSION}" \
-              --generate-notes \
+              "${NOTES[@]}" \
               --prerelease
           fi

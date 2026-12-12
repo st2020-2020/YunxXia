@@ -3,6 +3,7 @@ package app.yunxia.feature.preview
 import app.yunxia.core.data.FileItem
 import app.yunxia.core.data.FileKind
 import app.yunxia.core.oss.StorageClass
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -91,6 +92,13 @@ internal fun imageSubtitle(position: Int, count: Int, epochMillis: Long?, zone: 
 /** Stable Coil cache key: presigned URLs change on every call. */
 internal fun imageCacheKey(file: FileItem.File, original: Boolean): String =
     "preview/${file.bucket.name}/${file.key}@${file.eTag.orEmpty()}#${if (original) "orig" else "w2048"}"
+
+/** Scope local document copies to both the account and the exact object version. */
+internal fun previewCacheName(accountId: String, file: FileItem.File): String {
+    val identity = listOf(accountId, file.bucket.name, file.bucket.region, file.key, file.eTag.orEmpty())
+    return MessageDigest.getInstance("SHA-256").digest(identity.joinToString("\u0000").toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
 
 /** Splits text into display lines, chunking pathological long lines so Text layout stays cheap. */
 internal fun chunkLines(text: String, maxChars: Int = MAX_LINE_CHARS): List<String> {

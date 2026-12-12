@@ -9,6 +9,7 @@ interface DataGraph {
     val buckets: BucketRepository
     val objects: ObjectRepository
     val transfers: TransferRepository
+    val history: HistoryRepository
     val settings: SettingsRepository
     val appLock: AppLock
 }

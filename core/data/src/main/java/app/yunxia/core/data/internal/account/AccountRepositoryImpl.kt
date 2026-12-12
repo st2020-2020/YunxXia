@@ -93,6 +93,8 @@ internal class AccountRepositoryImpl(
 
     /** Invoked after an account was removed (cache cleanup in other repositories). */
     var onRemoved: (String) -> Unit = {}
+    /** Invalidate the previous account's visible data before exposing a new current account. */
+    var onSessionChanging: (Session?) -> Unit = {}
 
     init {
         pool.sync(doc.accounts, doc.currentId)
@@ -122,33 +124,38 @@ internal class AccountRepositoryImpl(
                     ctx = ErrorContext(bucket = ref.name, action = "oss:GetBucketLocation")
                     if (ref.region.isEmpty()) ref.copy(region = gw.getBucketRegion(ref.name)) else ref
                 }
-                var canRead = true
+                var listError: UiError? = null
                 for (ref in refs) {
                     ctx = ErrorContext(bucket = ref.name, action = "oss:ListObjects")
                     try {
                         gw.listObjects(ref, "", "/", null, 1)
                     } catch (e: OssException) {
-                        if (e.kind == OssErrorKind.AccessDenied && e.endpointRegionHint == null) canRead = false else throw e
+                        if (e.kind != OssErrorKind.AccessDenied || e.endpointRegionHint != null) throw e
+                        if (listError == null) listError = ErrorMapper.map(e, ctx)
                     }
                 }
                 ConnectionTestResult(
                     ok = true, bucketCount = refs.size, regionCount = refs.map { it.region }.distinct().size,
-                    canListBuckets = false, canReadObjects = canRead,
+                    canListBuckets = false, canReadObjects = listError == null,
+                    testedBucket = refs.singleOrNull(), listError = listError,
                 )
             } else {
                 val buckets = gw.listBuckets()
-                val canRead = buckets.firstOrNull()?.let { first ->
+                val first = buckets.firstOrNull()?.ref
+                var listError: UiError? = null
+                if (first != null) {
+                    ctx = ErrorContext(bucket = first.name, action = "oss:ListObjects")
                     try {
-                        gw.listObjects(first.ref, "", "/", null, 1); true
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        false
+                        gw.listObjects(first, "", "/", null, 1)
+                    } catch (e: OssException) {
+                        if (e.kind != OssErrorKind.AccessDenied || e.endpointRegionHint != null) throw e
+                        listError = ErrorMapper.map(e, ctx)
                     }
-                } ?: false
+                }
                 ConnectionTestResult(
                     ok = true, bucketCount = buckets.size, regionCount = buckets.map { it.region }.distinct().size,
-                    canListBuckets = true, canReadObjects = canRead,
+                    canListBuckets = true, canReadObjects = first != null && listError == null,
+                    testedBucket = first, listError = listError,
                 )
             }
             result.copy(clockSkewSeconds = skewSeconds(gw))
@@ -159,6 +166,7 @@ internal class AccountRepositoryImpl(
                 ok = false,
                 clockSkewSeconds = gateway?.let { skewSeconds(it) } ?: 0,
                 error = ErrorMapper.map(t, ctx),
+                regionHint = (t as? OssException)?.endpointRegionHint,
             )
         } finally {
             gateway?.let { runCatching { it.close() } }
@@ -283,13 +291,24 @@ internal class AccountRepositoryImpl(
 
     private suspend fun commit(next: AccountsDoc) {
         val json = AppJson.encodeToString(AccountsDoc.serializer(), next)
-        store.edit { it[PrefsStore.ACCOUNTS] = json }
+        val removed = doc.accounts.map { it.id } - next.accounts.map { it.id }.toSet()
+        store.edit { prefs ->
+            prefs[PrefsStore.ACCOUNTS] = json
+            removed.forEach {
+                prefs.remove(PrefsStore.historyKey(it))
+                prefs.remove(PrefsStore.favoritesKey(it))
+            }
+        }
         doc = next
         pool.sync(next.accounts, next.currentId)
-        _accounts.value = next.accounts.map { it.toModel() }
         val cur = next.currentRecord()
+        if (_session.value?.record != cur) {
+            val nextSession = cur?.let { Session(it) }
+            onSessionChanging(nextSession)
+            _session.value = nextSession
+        }
+        _accounts.value = next.accounts.map { it.toModel() }
         _current.value = cur?.toModel()
-        if (_session.value?.record != cur) _session.value = cur?.let { Session(it) }
     }
 
     private suspend fun resolveManualBuckets(input: AccountInput, creds: OssCredentials): List<BucketRef>? {

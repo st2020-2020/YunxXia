@@ -40,10 +40,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,7 +154,10 @@ private fun Modifier.fileLine(): Modifier {
 }
 
 @Composable
-private fun FolderMore(folder: FileItem.Folder, favorite: Boolean, onFavorite: () -> Unit, modifier: Modifier = Modifier) {
+private fun FolderMore(
+    folder: FileItem.Folder, favorite: Boolean, onFavorite: () -> Unit,
+    modifier: Modifier = Modifier, actions: BrowserActions? = null,
+) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { open = true }) { Icon(YunxiaIcons.More, "更多操作：${folder.name}", Modifier.size(21.dp)) }
@@ -164,6 +167,24 @@ private fun FolderMore(folder: FileItem.Folder, favorite: Boolean, onFavorite: (
                 leadingIcon = { Icon(YunxiaIcons.Star, null) },
                 onClick = { open = false; onFavorite() },
             )
+            if (actions != null && folder.location.prefix.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = { Text("重命名") }, leadingIcon = { Icon(YunxiaIcons.Edit, null) },
+                    onClick = { open = false; actions.onShowRename(folder) },
+                )
+                DropdownMenuItem(
+                    text = { Text("移动到") }, leadingIcon = { Icon(YunxiaIcons.FolderMove, null) },
+                    onClick = { open = false; actions.onPick(true, listOf(folder)) },
+                )
+                DropdownMenuItem(
+                    text = { Text("复制到") }, leadingIcon = { Icon(YunxiaIcons.Copy, null) },
+                    onClick = { open = false; actions.onPick(false, listOf(folder)) },
+                )
+                DropdownMenuItem(
+                    text = { Text("删除") }, leadingIcon = { Icon(YunxiaIcons.Trash, null) },
+                    onClick = { open = false; actions.onDelete(listOf(folder)) },
+                )
+            }
         }
     }
 }
@@ -178,6 +199,7 @@ internal fun FolderRow(
     subtitle: String? = null,
     favorite: Boolean = false,
     onFavorite: (() -> Unit)? = null,
+    actions: BrowserActions? = null,
 ) {
     Row(
         modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp)
@@ -195,7 +217,7 @@ internal fun FolderRow(
             }
         }
         if (selectionMode) SelectMark(selected, Modifier.padding(end = 12.dp))
-        else if (onFavorite != null) FolderMore(folder, favorite, onFavorite)
+        else if (onFavorite != null) FolderMore(folder, favorite, onFavorite, actions = actions)
         else Icon(YunxiaIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(end = 4.dp).size(20.dp))
     }
 }
@@ -212,7 +234,7 @@ internal fun FileRow(
     modifier: Modifier = Modifier,
     parentPath: String? = null,
 ) {
-    val stackMeta = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.18f
+    val stackMeta = LocalWindowInfo.current.containerDpSize.width < 360.dp || LocalDensity.current.fontScale > 1.18f
     Row(
         modifier.fileLine().fillMaxWidth().heightIn(min = 67.dp)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
@@ -278,9 +300,9 @@ internal fun GridCell(
         }
         if (selectionMode) SelectMark(selected, Modifier.align(Alignment.TopStart).padding(4.dp))
         else {
-            val more = Modifier.align(Alignment.TopEnd).size(40.dp)
+            val more = Modifier.align(Alignment.TopEnd).size(48.dp)
             when (item) {
-                is FileItem.Folder -> FolderMore(item, favorite, { actions.onToggleFavorite(item.location) }, more)
+                is FileItem.Folder -> FolderMore(item, favorite, { actions.onToggleFavorite(item.location) }, more, actions)
                 is FileItem.File -> IconButton(onClick = { actions.onOpenDetail(item) }, modifier = more) {
                     Icon(YunxiaIcons.More, "更多操作：${item.name}", Modifier.size(18.dp))
                 }
@@ -298,6 +320,7 @@ internal fun UploadRow(task: TransferTask, onPauseResume: () -> Unit, modifier: 
         TransferStatus.Paused -> "已暂停 · ${(fraction * 100).toInt()}%"
         TransferStatus.Queued -> "等待上传"
         TransferStatus.WaitingForWifi -> "等待 Wi-Fi"
+        TransferStatus.WaitingForNetwork -> "等待网络恢复"
         else -> "${(fraction * 100).toInt()}% · ${formatBytes(task.doneBytes)} / ${formatBytes(task.totalBytes)}"
     }
     Row(

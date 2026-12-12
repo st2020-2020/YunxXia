@@ -94,4 +94,10 @@ class AccountFormTest {
         assertEquals("", f.bucketRegion)
         assertEquals(listOf(BucketRef("my-bucket", "")), buildInput(f, nowMillis = 0L).manualBuckets)
     }
+
+    @Test fun newTokenDoesNotInheritAnExpiredReminder() {
+        val f = AccountForm(type = CredentialType.Sts, securityToken = "replacement")
+        assertNull(buildInput(f, 10_000, existingExpiryMillis = 42L).stsExpiresAtMillis)
+        assertNotNull(validate(f.copy(securityToken = "", accessKeyId = "new", accessKeySecret = "new"), true).securityToken)
+    }
 }

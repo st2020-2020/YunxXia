@@ -2,16 +2,23 @@ package app.yunxia.feature.browser
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yunxia.core.data.LocalDataGraph
@@ -34,22 +41,49 @@ internal fun BrowserRoute(
     onOpenPreview: (bucket: BucketRef, key: String) -> Unit,
     onShareLink: (bucket: BucketRef, key: String) -> Unit,
     onUpload: (Location) -> Unit,
+    onSearch: (Location) -> Unit,
     home: StorageHome? = null,
-    accountId: String? = null,
+    searchMode: Boolean = false,
+    pickingShare: Boolean = false,
+    onManageHistory: () -> Unit = {},
 ) {
     val graph = LocalDataGraph.current
-    val vm: BrowserViewModel = viewModel(key = "browser:$accountId:" + location.bucket.region + ":" + location.ossPath) {
-        BrowserViewModel(location, graph.objects, graph.transfers, graph.settings, graph.buckets)
+    val account = remember { graph.accounts.current.value } ?: return
+    val accountId = account.id
+    var savedQuery by rememberSaveable { mutableStateOf("") }
+    var savedPrefix by rememberSaveable { mutableStateOf(location.prefix) }
+    var savedFilter by rememberSaveable { mutableStateOf(TypeFilter.All) }
+    var savedView by rememberSaveable { mutableStateOf(BrowserViewModel.lastViewMode) }
+    var choosingScope by rememberSaveable { mutableStateOf(false) }
+    var clearingSearch by rememberSaveable { mutableStateOf(false) }
+    val vm: BrowserViewModel = viewModel(key = "browser:$accountId:$searchMode:" + location.bucket.region + ":" + location.ossPath) {
+        BrowserViewModel(location, graph.objects, graph.transfers, graph.settings, graph.buckets,
+            searchMode = searchMode, initialQuery = savedQuery, initialFilter = savedFilter,
+            initialViewMode = savedView, initialPrefix = savedPrefix)
     }
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val history = if (searchMode) {
+        remember(accountId) { graph.history.observe(accountId) }.collectAsStateWithLifecycle().value
+    } else null
+
+    if (!searchMode && home == null && !state.initialLoading && state.error == null && !state.missingFolder) {
+        LifecycleResumeEffect(accountId, location) {
+            graph.history.openDirectory(accountId, location)
+            onPauseOrDispose {}
+        }
+    }
+    fun saveSearch() {
+        if (searchMode && searchPrefix(savedQuery).isNotBlank()) graph.history.rememberQuery(accountId, savedQuery)
+    }
+
     val snackbar = remember { SnackbarHostState() }
     val copy = rememberCopier("yunxia")
     val openTransfers = LocalOpenTransfers.current
     val context = LocalContext.current
-    val thumbnails = remember(graph.objects) {
+    val thumbnails = remember(graph.objects, accountId) {
         ThumbnailSource(
             url = { f, px -> graph.objects.thumbnailUrl(f, px) },
-            cacheKey = { f, px -> graph.objects.thumbnailCacheKey(f, px) },
+            cacheKey = { f, px -> "$accountId/" + graph.objects.thumbnailCacheKey(f, px) },
         )
     }
 
@@ -76,23 +110,40 @@ internal fun BrowserRoute(
     val actions = remember(vm, location) {
         BrowserActions(
             onBack = onBack,
-            onNavigate = onNavigate,
-            onOpenPreview = { onOpenPreview(it.bucket, it.key) },
+            onNavigate = {
+                saveSearch()
+                if (searchMode || it != location) onNavigate(it)
+            },
+            onOpenPreview = {
+                saveSearch()
+                if (pickingShare) onShareLink(it.bucket, it.key) else onOpenPreview(it.bucket, it.key)
+            },
             onShareLink = { onShareLink(it.bucket, it.key) },
             onUpload = { onUpload(location) },
             onRefresh = { vm.refresh() },
             onLoadMore = vm::loadMore,
             onLoadAll = vm::loadAll,
-            onSetFilter = vm::setFilter,
+            onSetFilter = { savedFilter = it; vm.setFilter(it) },
             onSetSort = vm::setSort,
-            onSetViewMode = vm::setViewMode,
-            onSearchActive = vm::setSearchActive,
-            onQuery = vm::setQuery,
+            onSetViewMode = { savedView = it; vm.setViewMode(it) },
+            onSearch = { onSearch(location) },
+            onQuery = { savedQuery = it.take(160); vm.setQuery(savedQuery) },
+            onSubmitSearch = { saveSearch() },
+            onManageHistory = onManageHistory,
+            onChooseScope = { choosingScope = true },
+            onClearHistory = { clearingSearch = true },
+            onOpenRecent = { parent, key ->
+                saveSearch()
+                if (pickingShare) onShareLink(parent.bucket, key) else onOpenPreview(parent.bucket, key)
+            },
             onToggleSelection = vm::toggleSelection,
             onSetSelection = vm::setSelection,
             onClearSelection = vm::clearSelection,
             onToggleSelectAll = vm::toggleSelectAll,
-            onOpenDetail = vm::openDetail,
+            onOpenDetail = {
+                saveSearch()
+                if (pickingShare) onShareLink(it.bucket, it.key) else vm.openDetail(it)
+            },
             onCloseDetail = vm::closeDetail,
             onRetryDetail = vm::retryDetail,
             onShowNewFolder = vm::showNewFolder,
@@ -118,7 +169,7 @@ internal fun BrowserRoute(
             onPauseResume = vm::pauseOrResume,
             onOpenRamConsole = {
                 try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ram.console.aliyun.com")))
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://ram.console.aliyun.com".toUri()))
                 } catch (_: ActivityNotFoundException) {
                     // No browser installed; nothing else to do.
                 }
@@ -126,5 +177,33 @@ internal fun BrowserRoute(
         )
     }
 
-    BrowserContent(state = state, actions = actions, thumbnails = thumbnails, snackbarHostState = snackbar, home = home)
+    BrowserContent(state = state.copy(history = history, pickingShare = pickingShare),
+        actions = actions, thumbnails = thumbnails, snackbarHostState = snackbar, home = home)
+    if (choosingScope) {
+        FolderPickerRoute(
+            title = "更改搜索目录",
+            initial = state.searchLocation,
+            searchOnly = true,
+            onPick = {
+                choosingScope = false
+                savedPrefix = it.prefix
+                vm.setSearchLocation(it)
+            },
+            onDismiss = { choosingScope = false },
+        )
+    }
+    if (clearingSearch) {
+        AlertDialog(
+            onDismissRequest = { clearingSearch = false },
+            title = { Text("清空搜索历史？") },
+            text = { Text("仅清空「${account.name.ifBlank { account.accessKeyIdMasked }}」在此设备上的搜索词。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    graph.history.clear(accountId, searchOnly = true)
+                    clearingSearch = false
+                }) { Text("确认清空") }
+            },
+            dismissButton = { TextButton(onClick = { clearingSearch = false }) { Text("取消") } },
+        )
+    }
 }

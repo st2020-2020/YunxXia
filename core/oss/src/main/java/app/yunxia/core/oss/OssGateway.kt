@@ -23,6 +23,9 @@ interface OssGateway {
 
     suspend fun getBucketAcl(bucket: BucketRef): Acl
 
+    /** Object ACL. Only an explicit [Acl.Default] inherits the bucket ACL. */
+    suspend fun getObjectAcl(bucket: BucketRef, key: String): Acl
+
     /** Needs oss:GetBucketStat; callers treat AccessDenied as "unknown". */
     suspend fun getBucketStat(bucket: BucketRef): BucketStat
 

@@ -10,18 +10,20 @@ import app.yunxia.core.data.FilePage
 import app.yunxia.core.data.LinkFormatter
 import app.yunxia.core.data.Location
 import app.yunxia.core.data.ObjectRepository
+import app.yunxia.core.data.RenameResult
 import app.yunxia.core.data.ShareLink
 import app.yunxia.core.data.ShareRequest
 import app.yunxia.core.data.internal.GB
 import app.yunxia.core.data.internal.SharePolicy
 import app.yunxia.core.data.internal.account.AccountRepositoryImpl
-import app.yunxia.core.data.internal.bucket.AclCache
+import app.yunxia.core.data.internal.bucket.effectiveObjectAcl
 import app.yunxia.core.data.internal.bucket.isPublic
 import app.yunxia.core.data.internal.error.ErrorContext
 import app.yunxia.core.data.internal.error.ErrorMapper
 import app.yunxia.core.data.internal.error.appError
 import app.yunxia.core.data.internal.error.mapErrors
 import app.yunxia.core.data.internal.settings.SettingsRepositoryImpl
+import app.yunxia.core.oss.Acl
 import app.yunxia.core.oss.BucketRef
 import app.yunxia.core.oss.ListPage
 import app.yunxia.core.oss.ObjectEntry
@@ -29,6 +31,8 @@ import app.yunxia.core.oss.OssErrorKind
 import app.yunxia.core.oss.OssException
 import app.yunxia.core.oss.OssGateway
 import app.yunxia.core.oss.StorageClass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
@@ -38,7 +42,9 @@ internal data class CopySpec(val sourceKey: String, val targetKey: String)
 /** Long-running object operations that run as transfer tasks. */
 internal interface BackgroundOps {
     suspend fun enqueueDelete(accountId: String, bucket: BucketRef, keys: List<String>, prefixes: List<String>): String
-    suspend fun enqueueCopy(accountId: String, bucket: BucketRef, specs: List<CopySpec>, deleteSource: Boolean): String
+    suspend fun enqueueCopy(
+        accountId: String, bucket: BucketRef, specs: List<CopySpec>, deleteSource: Boolean, rename: Boolean = false,
+    ): String
 }
 
 internal const val INLINE_DELETE_LIMIT = 1000
@@ -59,7 +65,6 @@ internal fun nameOf(keyOrPrefix: String) = keyOrPrefix.trimEnd('/').substringAft
 internal class ObjectRepositoryImpl(
     private val accounts: AccountRepositoryImpl,
     private val settings: SettingsRepositoryImpl,
-    private val aclCache: AclCache,
     private val pageCache: PageCache,
     private val background: () -> BackgroundOps,
 ) : ObjectRepository {
@@ -80,6 +85,15 @@ internal class ObjectRepositoryImpl(
             result
         }
 
+    override suspend fun uploadPage(accountId: String, location: Location, token: String?): FilePage =
+        withContext(Dispatchers.IO) {
+            mapErrors(ErrorContext(location.bucket.name, location.prefix, "oss:ListObjects")) {
+                accounts.pool.acquire(accountId).use { lease ->
+                    toFilePage(location, lease.gateway.listObjects(location.bucket, location.prefix, "/", token, 200))
+                }
+            }
+        }
+
     private fun toFilePage(location: Location, page: ListPage): FilePage {
         val folders = page.folders
             .filter { it != location.prefix && it.startsWith(location.prefix) }
@@ -87,12 +101,13 @@ internal class ObjectRepositoryImpl(
         val files = page.objects
             .filter { it.key != location.prefix && !it.key.endsWith("/") }
             .map { it.toFile(location.bucket) }
-        return FilePage(folders + files, page.nextContinuationToken)
+        return FilePage(folders + files, page.nextContinuationToken, page.objects.any { it.key == location.prefix })
     }
 
     override suspend fun search(location: Location, query: String, token: String?): FilePage =
         mapErrors(ErrorContext(location.bucket.name, location.prefix, "oss:ListObjects")) {
-            val q = query.trimStart('/')
+            val q = query.trim().trimStart('/')
+            if (q.isBlank()) return@mapErrors FilePage(emptyList(), null)
             val (_, gw) = current()
             val page = gw.listObjects(location.bucket, location.prefix + q, null, token, 200)
             val items = page.objects.filter { it.key != location.prefix }.map { e ->
@@ -104,9 +119,9 @@ internal class ObjectRepositoryImpl(
 
     override suspend fun details(bucket: BucketRef, key: String): FileDetails =
         mapErrors(ErrorContext(bucket.name, key, "oss:GetObject")) {
-            val (record, gw) = current()
+            val (_, gw) = current()
             val meta = gw.headObject(bucket, key)
-            val acl = aclCache.aclOf(record.id, gw, bucket)
+            val acl = gw.effectiveObjectAcl(bucket, key)
             val name = nameOf(key)
             val file = FileItem.File(name, bucket, key, meta.size, meta.lastModifiedMillis, meta.eTag, meta.storageClass, FileKinds.of(name))
             FileDetails(
@@ -171,29 +186,19 @@ internal class ObjectRepositoryImpl(
             null
         }
 
-    override suspend fun rename(bucket: BucketRef, key: String, newName: String): String {
+    override suspend fun rename(bucket: BucketRef, key: String, newName: String): RenameResult {
         val clean = newName.trim()
-        if (clean.isEmpty() || clean.contains('/')) {
+        if (clean.isEmpty() || clean.contains('/') || clean == "." || clean == "..") {
             throw appError(ErrorKind.Unknown, "名称不可用", "名称不能为空，也不能包含「/」。请换一个名称。")
         }
-        val isFolder = key.endsWith("/")
-        val newKey = parentPrefixOf(key) + clean + if (isFolder) "/" else ""
-        if (newKey == key) return key
+        val newKey = parentPrefixOf(key) + clean + if (key.endsWith("/")) "/" else ""
+        if (newKey == key) return RenameResult(key)
         return mapErrors(ErrorContext(bucket.name, newKey, "oss:PutObject")) {
-            val (record, gw) = current()
-            if (isFolder) {
-                background().enqueueCopy(record.id, bucket, listOf(CopySpec(key, newKey)), deleteSource = true)
-            } else {
-                val size = gw.headObject(bucket, key).size
-                if (size >= GB) {
-                    background().enqueueCopy(record.id, bucket, listOf(CopySpec(key, newKey)), deleteSource = true)
-                } else {
-                    gw.copyObject(bucket, key, newKey, forbidOverwrite = true)
-                    deleteOrThrow(gw, bucket, listOf(key))
-                    pageCache.invalidate(record.id, bucket.name, key)
-                }
-            }
-            newKey
+            // Even a small rename may lose delete permission after copying. Keep a durable receipt.
+            val id = background().enqueueCopy(
+                current().first.id, bucket, listOf(CopySpec(key, newKey)), deleteSource = true, rename = true,
+            )
+            RenameResult(newKey, id)
         }
     }
 
@@ -220,11 +225,10 @@ internal class ObjectRepositoryImpl(
         val action = if (deleteSource) "oss:DeleteObject" else "oss:PutObject"
         return mapErrors(ErrorContext(bucket.name, target.prefix, action)) {
             val (record, gw) = current()
-            val sizes = sizesOf(gw, bucket, keys)
-            val needsBackground = folderPrefixes.isNotEmpty() || sizes.values.any { it >= GB } || effective.size > 20
+            val needsBackground = deleteSource || folderPrefixes.isNotEmpty() || effective.size > 20 ||
+                sizesOf(gw, bucket, keys).values.any { it >= GB }
             if (needsBackground) return@mapErrors background().enqueueCopy(record.id, bucket, effective, deleteSource)
             for (spec in effective) gw.copyObject(bucket, spec.sourceKey, spec.targetKey, forbidOverwrite = true)
-            if (deleteSource) deleteOrThrow(gw, bucket, effective.map { it.sourceKey })
             effective.forEach {
                 pageCache.invalidate(record.id, bucket.name, it.sourceKey)
                 pageCache.invalidate(record.id, bucket.name, it.targetKey)
@@ -254,18 +258,22 @@ internal class ObjectRepositoryImpl(
         else app.yunxia.core.data.AppException(ErrorMapper.map(t, ErrorContext(bucket.name, key, "oss:GetObject")), t)
     }
 
+    override suspend fun effectiveAcl(bucket: BucketRef, key: String) =
+        current().second.effectiveObjectAcl(bucket, key)
+
     override suspend fun shareLink(bucket: BucketRef, key: String, request: ShareRequest): ShareLink =
         mapErrors(ErrorContext(bucket.name, key, "oss:GetObject")) {
-            val (record, gw) = current()
+            val (_, gw) = current()
             val max = maxShareExpirySeconds()
-            val domain = request.customDomain?.trim()?.takeIf { it.isNotEmpty() } ?: settings.settings.value.customDomain
+            val domain = request.customDomain?.trim()?.takeIf { it.isNotEmpty() }
             val name = nameOf(key)
             if (request.expirySeconds == null) {
-                val acl = aclCache.aclOf(record.id, gw, bucket)
+                val acl = gw.effectiveObjectAcl(bucket, key)
                 if (!acl.isPublic()) {
                     throw appError(
-                        ErrorKind.AccessDenied, "这个 Bucket 不是公共读",
-                        "只有公共读的 Bucket 才有永久公开地址。请改用限时链接，或在 OSS 控制台把 Bucket 设为公共读。",
+                        ErrorKind.AccessDenied, "无法生成公开地址",
+                        if (acl == Acl.Private) "文件的访问权限为私有，请使用限时链接。"
+                        else "无法确认文件允许公开读取，请使用限时链接或重新检查权限。",
                     )
                 }
                 val url = gw.publicUrl(bucket, key, domain)
@@ -293,13 +301,6 @@ internal class ObjectRepositoryImpl(
         }
 
     // ---------- helpers ----------
-
-    private suspend fun deleteOrThrow(gw: OssGateway, bucket: BucketRef, keys: List<String>) {
-        val result = gw.deleteObjects(bucket, keys)
-        result.failed.entries.firstOrNull()?.let { (key, code) ->
-            throw OssException(ErrorMapper.kindFromCode(code), code = code, message = "删除 $key 失败", deniedAction = "oss:DeleteObject")
-        }
-    }
 
     /** Sizes of [keys], read by listing their parent folders (one request per 1000 entries, not per key). */
     private suspend fun sizesOf(gw: OssGateway, bucket: BucketRef, keys: List<String>): Map<String, Long> {

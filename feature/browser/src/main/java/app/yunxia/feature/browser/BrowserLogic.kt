@@ -27,6 +27,11 @@ fun FileItem.selectionKey(): String = when (this) {
     is FileItem.File -> "f:$key"
 }
 
+internal fun FileItem.parentLocation(): Location = when (this) {
+    is FileItem.File -> Location(bucket, key.take(key.lastIndexOf('/') + 1))
+    is FileItem.Folder -> location.parent ?: Location(location.bucket)
+}
+
 /** Folders always stay visible so the user can keep navigating while a type filter is on. */
 fun matchesFilter(item: FileItem, filter: TypeFilter): Boolean = when (item) {
     is FileItem.Folder -> true

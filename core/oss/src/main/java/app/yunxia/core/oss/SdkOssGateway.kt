@@ -2,6 +2,7 @@ package app.yunxia.core.oss
 
 import android.content.Context
 import app.yunxia.core.oss.internal.ClockSkew
+import app.yunxia.core.oss.internal.LiveCredentialProvider
 import app.yunxia.core.oss.internal.OssActions
 import app.yunxia.core.oss.internal.OssEndpoints
 import app.yunxia.core.oss.internal.OssErrors
@@ -11,7 +12,6 @@ import app.yunxia.core.oss.internal.OssPresigner
 import app.yunxia.core.oss.internal.RestOperations
 import app.yunxia.core.oss.internal.SdkFailure
 import app.yunxia.core.oss.internal.ThrottledProgress
-import app.yunxia.core.oss.internal.LiveCredentialProvider
 import app.yunxia.core.oss.internal.awaitSdk
 import app.yunxia.core.oss.internal.mapSdkFailure
 import app.yunxia.core.oss.internal.skewServerTime
@@ -30,6 +30,8 @@ import com.alibaba.sdk.android.oss.model.GetBucketACLRequest
 import com.alibaba.sdk.android.oss.model.GetBucketACLResult
 import com.alibaba.sdk.android.oss.model.GetBucketInfoRequest
 import com.alibaba.sdk.android.oss.model.GetBucketInfoResult
+import com.alibaba.sdk.android.oss.model.GetObjectACLRequest
+import com.alibaba.sdk.android.oss.model.GetObjectACLResult
 import com.alibaba.sdk.android.oss.model.GetObjectRequest
 import com.alibaba.sdk.android.oss.model.GetObjectResult
 import com.alibaba.sdk.android.oss.model.HeadObjectRequest
@@ -244,6 +246,14 @@ internal class SdkOssGateway(
             client.asyncGetBucketACL(GetBucketACLRequest(bucket.name), cb)
         }
         return OssMappers.acl(res.bucketACL)
+    }
+
+    override suspend fun getObjectAcl(bucket: BucketRef, key: String): Acl {
+        val client = clientFor(bucket.region)
+        val res = sdk<GetObjectACLRequest, GetObjectACLResult>(OssActions.GET_OBJECT_ACL, hasKey = true) { cb ->
+            client.asyncGetObjectACL(GetObjectACLRequest(bucket.name, key), cb)
+        }
+        return OssMappers.acl(res.objectACL)
     }
 
     override suspend fun getBucketStat(bucket: BucketRef): BucketStat = io { rest.getBucketStat(bucket) }

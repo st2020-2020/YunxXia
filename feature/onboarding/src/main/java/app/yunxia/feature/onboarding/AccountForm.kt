@@ -37,6 +37,8 @@ data class AccountForm(
 ) {
     /** Two forms with the same fingerprint would produce the same connection test (the name is irrelevant). */
     fun fingerprint(): AccountForm = copy(name = "")
+
+    override fun toString() = "AccountForm(type=$type, manualOnly=$manualOnly, credentials=redacted)"
 }
 
 data class FormErrors(
@@ -45,7 +47,8 @@ data class FormErrors(
     val securityToken: String? = null,
     val bucketName: String? = null,
 ) {
-    val isEmpty: Boolean get() = accessKeyId == null && accessKeySecret == null && securityToken == null && bucketName == null
+    val credentialsValid: Boolean get() = accessKeyId == null && accessKeySecret == null && securityToken == null
+    val isEmpty: Boolean get() = credentialsValid && bucketName == null
 }
 
 private val BucketNameRegex = Regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
@@ -56,7 +59,7 @@ fun isValidBucketName(name: String): Boolean = BucketNameRegex.matches(name)
  * Validates [form]. When [editing], blank secrets mean "keep the stored value", so AccessKey ID, Secret and
  * Security Token may all stay blank — but changing the key pair requires both halves.
  */
-fun validate(form: AccountForm, editing: Boolean): FormErrors {
+fun validate(form: AccountForm, editing: Boolean, storedType: CredentialType? = form.type): FormErrors {
     val id = form.accessKeyId.trim()
     val secret = form.accessKeySecret
     var idError: String? = null
@@ -64,7 +67,10 @@ fun validate(form: AccountForm, editing: Boolean): FormErrors {
     var tokenError: String? = null
     var bucketError: String? = null
 
-    if (editing) {
+    if (editing && storedType == form.type) {
+        if (form.type == CredentialType.Sts && (id.isNotEmpty() || secret.isNotEmpty()) && form.securityToken.isBlank()) {
+            tokenError = "更新临时密钥时请同时填写 Security Token"
+        }
         if (id.isEmpty() && secret.isNotEmpty()) idError = "修改密钥时请同时填写 AccessKey ID"
         if (id.isNotEmpty() && secret.isEmpty()) secretError = "修改密钥时请同时填写 AccessKey Secret"
     } else {
@@ -79,7 +85,7 @@ fun validate(form: AccountForm, editing: Boolean): FormErrors {
         val bucket = form.bucketName.trim()
         bucketError = when {
             bucket.isEmpty() -> "请填写 Bucket 名称"
-            !isValidBucketName(bucket) -> "Bucket 名称只能包含小写字母、数字和连字符（-），长度 3–63 位"
+            !isValidBucketName(bucket) -> "请填写 3 至 63 位小写字母、数字或短横线，首尾需为字母或数字。"
             else -> null
         }
     }
@@ -97,6 +103,7 @@ fun buildInput(
     existingExpiryMillis: Long? = null,
 ): AccountInput {
     val sts = form.type == CredentialType.Sts
+    val keptExpiry = existingExpiryMillis.takeIf { form.securityToken.isBlank() }
     val buckets = if (form.manualOnly) {
         listOf(BucketRef(form.bucketName.trim(), form.bucketRegion)) + extraBuckets
     } else {
@@ -107,7 +114,7 @@ fun buildInput(
         accessKeyId = form.accessKeyId.trim(),
         accessKeySecret = form.accessKeySecret,
         securityToken = if (sts) form.securityToken.trim() else null,
-        stsExpiresAtMillis = if (sts) form.expiry.millis?.let { nowMillis + it } ?: existingExpiryMillis else null,
+        stsExpiresAtMillis = if (sts) form.expiry.millis?.let { nowMillis + it } ?: keptExpiry else null,
         manualBuckets = buckets,
         endpointMode = if (form.accelerate) EndpointMode.Accelerate else EndpointMode.Public,
     )

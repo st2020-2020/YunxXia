@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,7 +63,7 @@ internal data class MediaUi(
 
 /** Owns the ExoPlayer for [url]: released on dispose, paused on ON_STOP. */
 @Composable
-internal fun rememberMediaUi(url: String): MediaUi {
+internal fun rememberMediaUi(url: String, onReady: () -> Unit): MediaUi {
     val context = LocalContext.current
     var attempt by remember(url) { mutableIntStateOf(0) }
     val player = remember(url, attempt) {
@@ -74,8 +75,8 @@ internal fun rememberMediaUi(url: String): MediaUi {
     }
     var isPlaying by remember(player) { mutableStateOf(false) }
     var buffering by remember(player) { mutableStateOf(true) }
-    var duration by remember(player) { mutableStateOf(0L) }
-    var position by remember(player) { mutableStateOf(0L) }
+    var duration by remember(player) { mutableLongStateOf(0L) }
+    var position by remember(player) { mutableLongStateOf(0L) }
     var aspect by remember(player) { mutableStateOf<Float?>(null) }
     var failed by remember(player) { mutableStateOf(false) }
 
@@ -84,7 +85,10 @@ internal fun rememberMediaUi(url: String): MediaUi {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
-                if (state == Player.STATE_READY) duration = player.duration.coerceAtLeast(0)
+                if (state == Player.STATE_READY) {
+                    duration = player.duration.coerceAtLeast(0)
+                    onReady()
+                }
                 if (state == Player.STATE_ENDED) position = player.duration.coerceAtLeast(0)
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -122,6 +126,7 @@ internal fun rememberMediaUi(url: String): MediaUi {
 }
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun VideoPane(media: MediaUi, onTap: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier.fillMaxSize().pointerInputTap(onTap),

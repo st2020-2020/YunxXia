@@ -212,7 +212,7 @@ private fun FolderPickerBucketsPreview() = PreviewTheme {
 @Composable
 private fun ShareSignedPreview() = PreviewTheme {
     ShareLinkContent(
-        ShareUiState("IMG_2041.heic", "my-photos", publicAvailable = true, link = Fake.link, loading = false, customDomain = "cdn.example.com"),
+        ShareUiState("IMG_2041.heic", "my-photos", acl = Acl.PublicRead, link = Fake.link, loading = false, customDomain = "cdn.example.com"),
         ShareActions(),
     )
 }
@@ -222,9 +222,9 @@ private fun ShareSignedPreview() = PreviewTheme {
 private fun SharePublicPreview() = PreviewTheme {
     ShareLinkContent(
         ShareUiState(
-            "IMG_2041.heic", "blog-assets", publicAvailable = true, mode = ShareMode.Public, format = LinkFormat.Markdown,
+            "IMG_2041.heic", "blog-assets", acl = Acl.PublicRead, mode = ShareMode.Public, format = LinkFormat.Markdown,
             maxExpirySeconds = 5_400, expirySeconds = 3_600,
-            link = Fake.link.copy(expiresAtMillis = null, formatted = "![IMG_2041](https://blog-assets.oss-cn-hangzhou.aliyuncs.com/2026/IMG_2041.heic)"),
+            link = Fake.link.copy(url = "https://blog-assets.oss-cn-hangzhou.aliyuncs.com/2026/IMG_2041.heic", expiresAtMillis = null, formatted = "![IMG_2041](https://blog-assets.oss-cn-hangzhou.aliyuncs.com/2026/IMG_2041.heic)"),
             loading = false,
         ),
         ShareActions(),

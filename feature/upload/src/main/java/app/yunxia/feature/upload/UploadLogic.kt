@@ -1,7 +1,10 @@
 package app.yunxia.feature.upload
 
 import androidx.core.content.FileProvider
+import app.yunxia.core.data.BucketSummary
+import app.yunxia.core.data.Location
 import app.yunxia.core.data.NamingRule
+import app.yunxia.core.data.VisitHistory
 import app.yunxia.core.designsystem.component.FileTileKind
 import java.time.Instant
 import java.time.ZoneId
@@ -68,4 +71,17 @@ internal fun tileKindFor(mimeType: String?, name: String): FileTileKind {
             ext in setOf("zip", "rar", "7z", "tar", "gz") -> FileTileKind.Archive
         else -> FileTileKind.Other
     }
+}
+
+/** Share sheets prefer the last confirmed upload, but never fall back to a revoked space. */
+fun defaultUploadDestination(
+    spaces: List<BucketSummary>,
+    visits: VisitHistory,
+    shared: Boolean,
+): Location? {
+    if (shared) {
+        visits.lastUpload?.let { target -> if (spaces.any { it.ref == target.bucket }) return target }
+    }
+    val ref = spaces.firstOrNull { it.ref == visits.selectedSpace }?.ref ?: spaces.firstOrNull()?.ref ?: return null
+    return visits.lastLocation(ref)
 }

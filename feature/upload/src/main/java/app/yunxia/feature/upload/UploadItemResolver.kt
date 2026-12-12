@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Turns picked content Uris into [UploadItem]s (display name, size, mime). Blocking: call off the main thread. */
-internal object UploadItemResolver {
+object UploadItemResolver {
 
     fun resolve(context: Context, uri: Uri, takePersistableRead: Boolean = false): UploadItem {
         val resolver = context.contentResolver
@@ -51,7 +51,7 @@ internal object UploadItemResolver {
     }
 
     private fun mimeOf(resolver: ContentResolver, uri: Uri, name: String): String? {
-        resolver.getType(uri)?.let { return it }
+        runCatching { resolver.getType(uri) }.getOrNull()?.let { return it }
         val ext = name.substringAfterLast('.', "").lowercase()
         return if (ext.isEmpty()) null else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
     }
