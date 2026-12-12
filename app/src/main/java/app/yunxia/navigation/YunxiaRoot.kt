@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -109,37 +109,58 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
         }
     }
 
-    val tabs = rememberTabNavigation(nav, backStack)
-    val selected = tabs.selected?.takeIf {
-        browser?.search != true && !chrome.bottomBarHidden && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val select: (Tab) -> Unit = nav::switchTab
+    val selected = backStack?.selectedTab()?.takeIf {
+        !chrome.bottomBarHidden && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     }
     val window = LocalWindowInfo.current.containerDpSize
     val rail = window.width > window.height && window.height < 540.dp
     val count = if (failedTransfers > 0) failedTransfers else activeTransfers
+    val showChrome = accountId != null && backStack != null
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (selected != null && !rail) {
-                GalleryNavigation(selected, count, tabs.select)
-            }
+            if (showChrome && !rail) NavigationChrome(selected, count, rail = false, onSelect = select)
         },
     ) { padding ->
         Row(
             Modifier.padding(padding).consumeWindowInsets(padding)
                 .then(if (selected != null && rail) Modifier.navigationBarsPadding() else Modifier).imePadding(),
         ) {
-            if (selected != null && rail) GalleryRail(selected, count, tabs.select)
+            if (showChrome && rail) NavigationChrome(selected, count, rail = true, onSelect = select)
             key(accountId) {
+                val owner = rememberViewModelStoreOwner()
+                // Transfers and settings share the account's models across directory changes.
+                val secondary: @Composable (Tab) -> Unit = { tab ->
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                        if (tab == Tab.Transfers) {
+                            TransfersScreen(
+                                onOpenLocation = { nav.navigate(it.toRoute()) },
+                                onUpload = { startUpload() },
+                            )
+                        } else {
+                            SettingsScreen(
+                                onManageAccounts = { nav.navigate(AccountsRoute) },
+                                shortcuts = SettingsShortcuts(
+                                    space = preferred?.bucket?.name,
+                                    onSpace = { chooseSpace() },
+                                    onSearch = { preferred?.let { nav.navigate(it.toRoute().copy(search = true)) } ?: chooseSpace() },
+                                    onManageHistory = { nav.navigate(HistoryRoute) },
+                                    onUpload = { startUpload() },
+                                    onTransfers = { nav.switchTab(Tab.Transfers) },
+                                    onShare = { preferred?.let { nav.navigate(it.toRoute().copy(pickingShare = true)) } ?: chooseSpace() },
+                                ),
+                            )
+                        }
+                    }
+                }
                 CompositionLocalProvider(
-                    LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
+                    LocalViewModelStoreOwner provides owner,
                     LocalOpenTransfers provides { nav.switchTab(Tab.Transfers) },
                 ) {
-                    val swipeTab = selected?.takeUnless { browser?.pickingShare == true }
-                    NavHost(
-                        navController = nav, startDestination = startDestination,
-                        modifier = Modifier.weight(1f).tabSwipes(swipeTab, tabs.select),
-                    ) {
+                    val gestures = selected != null && browser?.pickingShare != true
+                    PageNavigation(nav, startDestination, Modifier.weight(1f).clipToBounds()) {
                         composable<WelcomeRoute> {
                             WelcomeScreen(onAddAccount = { type ->
                                 nav.navigate(AddAccountRoute(sts = type == CredentialType.Sts))
@@ -157,39 +178,43 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                 },
                             )
                         }
-                        tabScreen<BucketsRoute> {
-                            val showChooser = rememberSaveable { openSwitcher }
-                            LaunchedEffect(Unit) { openSwitcher = false }
-                            BucketsScreen(
-                                chooseSpace = showChooser,
-                                onSearch = { nav.navigate(it.toRoute().copy(search = true)) },
-                                onOpenLocation = {
-                                    if (nav.currentDestination?.hasRoute(BucketsRoute::class) == true) nav.navigate(it.toRoute())
-                                },
-                                onOpenPreview = { b, k -> nav.navigate(PreviewRoute(b.name, b.region, k)) },
-                                onShareLink = { b, k -> nav.navigate(ShareLinkRoute(b.name, b.region, k)) },
-                                onUpload = { startUpload(it) },
-                                onAddAccount = { nav.navigate(AddAccountRoute()) },
-                                onManageAccounts = { nav.navigate(AccountsRoute) },
-                            )
+                        composable<BucketsRoute> { entry ->
+                            MainPages(entry, gestures, select, secondary) {
+                                val showChooser = rememberSaveable { openSwitcher }
+                                LaunchedEffect(Unit) { openSwitcher = false }
+                                BucketsScreen(
+                                    chooseSpace = showChooser,
+                                    onSearch = { nav.navigate(it.toRoute().copy(search = true)) },
+                                    onOpenLocation = {
+                                        if (nav.currentDestination?.hasRoute(BucketsRoute::class) == true) nav.navigate(it.toRoute())
+                                    },
+                                    onOpenPreview = { b, k -> nav.navigate(PreviewRoute(b.name, b.region, k)) },
+                                    onShareLink = { b, k -> nav.navigate(ShareLinkRoute(b.name, b.region, k)) },
+                                    onUpload = { startUpload(it) },
+                                    onAddAccount = { nav.navigate(AddAccountRoute()) },
+                                    onManageAccounts = { nav.navigate(AccountsRoute) },
+                                )
+                            }
                         }
-                        tabScreen<BrowserRoute> { entry ->
+                        composable<BrowserRoute> { entry ->
                             val route = entry.toRoute<BrowserRoute>()
-                            BrowserScreen(
-                                location = route.location,
-                                onNavigate = { target ->
-                                    if (route.search || route.pickingShare) nav.navigate(target.toRoute().copy(pickingShare = route.pickingShare))
-                                    else nav.navigateToFolder(target)
-                                },
-                                onSearch = { nav.navigate(it.toRoute().copy(search = true, pickingShare = route.pickingShare)) },
-                                searchMode = route.search,
-                                pickingShare = route.pickingShare,
-                                onManageHistory = { nav.navigate(HistoryRoute) },
-                                onBack = { nav.popBackStack() },
-                                onOpenPreview = { bucket, key -> nav.navigate(PreviewRoute(bucket.name, bucket.region, key)) },
-                                onShareLink = { bucket, key -> nav.navigate(ShareLinkRoute(bucket.name, bucket.region, key)) },
-                                onUpload = { startUpload(it) },
-                            )
+                            MainPages(entry, gestures, select, secondary) {
+                                BrowserScreen(
+                                    location = route.location,
+                                    onNavigate = { target ->
+                                        if (route.search || route.pickingShare) nav.navigate(target.toRoute().copy(pickingShare = route.pickingShare))
+                                        else nav.navigateToFolder(target)
+                                    },
+                                    onSearch = { nav.navigate(it.toRoute().copy(search = true, pickingShare = route.pickingShare)) },
+                                    searchMode = route.search,
+                                    pickingShare = route.pickingShare,
+                                    onManageHistory = { nav.navigate(HistoryRoute) },
+                                    onBack = { nav.popBackStack() },
+                                    onOpenPreview = { bucket, key -> nav.navigate(PreviewRoute(bucket.name, bucket.region, key)) },
+                                    onShareLink = { bucket, key -> nav.navigate(ShareLinkRoute(bucket.name, bucket.region, key)) },
+                                    onUpload = { startUpload(it) },
+                                )
+                            }
                         }
                         composable<PreviewRoute> { entry ->
                             val route = entry.toRoute<PreviewRoute>()
@@ -209,26 +234,6 @@ internal fun YunxiaRoot(upload: UploadCoordinator, uploadOwner: ViewModelStoreOw
                                 bucket = BucketRef(route.bucket, route.region),
                                 key = route.key,
                                 onBack = { nav.popBackStack() },
-                            )
-                        }
-                        tabScreen<TransfersRoute> {
-                            TransfersScreen(
-                                onOpenLocation = { nav.navigate(it.toRoute()) },
-                                onUpload = { startUpload() },
-                            )
-                        }
-                        tabScreen<SettingsRoute> {
-                            SettingsScreen(
-                                onManageAccounts = { nav.navigate(AccountsRoute) },
-                                shortcuts = SettingsShortcuts(
-                                    space = preferred?.bucket?.name,
-                                    onSpace = { chooseSpace() },
-                                    onSearch = { preferred?.let { nav.navigate(it.toRoute().copy(search = true)) } ?: chooseSpace() },
-                                    onManageHistory = { nav.navigate(HistoryRoute) },
-                                    onUpload = { startUpload() },
-                                    onTransfers = { nav.switchTab(Tab.Transfers) },
-                                    onShare = { preferred?.let { nav.navigate(it.toRoute().copy(pickingShare = true)) } ?: chooseSpace() },
-                                ),
                             )
                         }
                         composable<HistoryRoute> {

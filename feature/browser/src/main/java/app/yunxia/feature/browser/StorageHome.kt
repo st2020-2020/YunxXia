@@ -29,7 +29,7 @@ internal class StorageHome(
     val spaces: List<BucketSummary>,
     val index: Int,
     val favorites: List<Favorite>,
-    val onSwitch: (Int) -> Unit,
+    val onSwitch: (index: Int, slideLeft: Boolean) -> Unit,
     val onChoose: () -> Unit,
     val onRefresh: () -> Unit,
     val error: String?,

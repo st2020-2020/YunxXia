@@ -98,8 +98,8 @@ internal fun SkyHeader(
                     onDragCancel = { drag = 0f },
                     onDragEnd = {
                         val next = spaceAfterDrag(home.index, count, drag, velocity.calculateVelocity().x / density)
+                        if (next != home.index) switch(next, drag < 0f)
                         drag = 0f
-                        if (next != home.index) switch(next)
                     },
                 ) { change, delta ->
                     if (horizontal == null) horizontal = abs(delta.x) > abs(delta.y)

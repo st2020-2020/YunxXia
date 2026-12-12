@@ -25,8 +25,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.yunxia.core.designsystem.theme.YunxiaTheme
@@ -143,17 +141,7 @@ class GalleryNavigationTest {
         compose.setContent {
             YunxiaTheme {
                 nav = rememberNavController()
-                val entry by nav.currentBackStackEntryAsState()
-                val tabs = rememberTabNavigation(nav, entry)
-                Column {
-                    NavHost(nav, startDestination = BucketsRoute, modifier = Modifier.weight(1f)) {
-                        tabScreen<BucketsRoute> { Text("首页") }
-                        tabScreen<BrowserRoute> { Text(it.toRoute<BrowserRoute>().prefix) }
-                        tabScreen<TransfersRoute> { Text("任务列表") }
-                        tabScreen<SettingsRoute> { Text("偏好设置") }
-                    }
-                    tabs.selected?.let { GalleryNavigation(it, 0, tabs.select) }
-                }
+                TestTabHost(nav)
             }
         }
         compose.runOnIdle { nav.navigate(folder) }

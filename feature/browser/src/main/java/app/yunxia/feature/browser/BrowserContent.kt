@@ -1,6 +1,8 @@
 package app.yunxia.feature.browser
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -256,12 +258,19 @@ internal fun BrowserContent(
                 ) {
                     // Expand the header before handing leftover downward motion to pull-to-refresh.
                     Box(Modifier.fillMaxSize().then(if (showHome) Modifier.nestedScroll(collapse) else Modifier)) {
-                        if (showingFavorites) {
-                            ShortcutList(home, actions) { shortcuts = false }
-                        } else if (state.searchActive) {
+                        if (state.searchActive) {
                             val thumbPx = with(density) { 44.dp.roundToPx() }
                             FileList(state, actions, thumbnails.takeIf { state.showThumbnails }, thumbPx, listState, dragState)
-                        } else BrowserBody(state, actions, thumbnails, listState, gridState, dragState, now)
+                        } else {
+                            AnimatedContent(
+                                targetState = showingFavorites,
+                                transitionSpec = { slidePanes(if (targetState) SlideDirection.Start else SlideDirection.End) },
+                                label = "Files and favorites",
+                            ) { favorites ->
+                                if (favorites && home != null) ShortcutList(home, actions) { shortcuts = false }
+                                else BrowserBody(state, actions, thumbnails, listState, gridState, dragState, now)
+                            }
+                        }
                     }
                 }
             }
@@ -340,8 +349,10 @@ private fun BrowserBody(
                 )
             }
         }
-        state.viewMode == ViewMode.List -> FileList(state, actions, thumbs, listThumbPx, listState, dragState)
-        else -> FileGrid(state, actions, thumbs, gridThumbPx, gridState, dragState, now)
+        else -> AnimatedContent(state.viewMode, transitionSpec = { changeLayout() }, label = "File layout") { mode ->
+            if (mode == ViewMode.List) FileList(state, actions, thumbs, listThumbPx, listState, dragState)
+            else FileGrid(state, actions, thumbs, gridThumbPx, gridState, dragState, now)
+        }
     }
 }
 
@@ -363,7 +374,7 @@ private fun FileList(
 ) {
     PrefetchOnScroll(
         snapshot = { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index to listState.layoutInfo.totalItemsCount },
-        enabled = state.hasMore,
+        enabled = state.hasMore && (state.searchActive || state.viewMode == ViewMode.List),
         onNearEnd = actions.onLoadMore,
     )
     val orderedKeys = { state.items.map { it.selectionKey() } }
@@ -432,7 +443,7 @@ private fun FileGrid(
 ) {
     PrefetchOnScroll(
         snapshot = { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index to gridState.layoutInfo.totalItemsCount },
-        enabled = state.hasMore,
+        enabled = state.hasMore && state.viewMode == ViewMode.Grid,
         onNearEnd = actions.onLoadMore,
     )
     val densityForGrid = LocalDensity.current.fontScale

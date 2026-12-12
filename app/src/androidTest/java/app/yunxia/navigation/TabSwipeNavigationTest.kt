@@ -1,13 +1,11 @@
 package app.yunxia.navigation
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,8 +27,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.yunxia.core.data.LocalDataGraph
@@ -60,22 +56,7 @@ class TabSwipeNavigationTest {
         compose.setContent {
             YunxiaTheme {
                 nav = rememberNavController()
-                val entry by nav.currentBackStackEntryAsState()
-                val tabs = rememberTabNavigation(nav, entry)
-                Column(Modifier.fillMaxSize()) {
-                    NavHost(
-                        nav, startDestination = BucketsRoute,
-                        modifier = Modifier.weight(1f).testTag("page").tabSwipes(tabs.selected, tabs.select),
-                    ) {
-                        tabScreen<BucketsRoute> { Text("首页") }
-                        tabScreen<BrowserRoute> {
-                            Text(it.toRoute<BrowserRoute>().prefix, Modifier.fillMaxSize().clickable { clicks++ })
-                        }
-                        tabScreen<TransfersRoute> { Text("任务列表", Modifier.fillMaxSize().clickable { clicks++ }) }
-                        tabScreen<SettingsRoute> { Text("偏好设置", Modifier.fillMaxSize().clickable { clicks++ }) }
-                    }
-                    tabs.selected?.let { GalleryNavigation(it, 0, tabs.select) }
-                }
+                TestTabHost(nav) { clicks++ }
             }
         }
         compose.runOnIdle { nav.navigate(folder) }
@@ -94,6 +75,33 @@ class TabSwipeNavigationTest {
             assertEquals(0, clicks)
             assertEquals(folder, nav.currentBackStackEntry!!.toRoute<BrowserRoute>())
         }
+    }
+
+    @Test fun shortcutsAndDetailBackRestoreTheTabAndTheFolderBelowIt() {
+        val folder = BrowserRoute("sample", "cn-shanghai", "saved/")
+        lateinit var nav: NavHostController
+        compose.setContent {
+            YunxiaTheme {
+                nav = rememberNavController()
+                TestTabHost(nav)
+            }
+        }
+        compose.runOnIdle { nav.navigate(folder) }
+        compose.runOnIdle { nav.switchTab(Tab.Settings) }
+        compose.onNodeWithText("偏好设置").assertIsDisplayed()
+        compose.runOnIdle { nav.navigate(HistoryRoute) }
+        compose.onNodeWithText("历史记录").assertIsDisplayed()
+        compose.runOnIdle { nav.popBackStack() }
+        compose.onNodeWithContentDescription(Tab.Settings.label).assertIsSelected()
+        compose.onNodeWithText("偏好设置").assertIsDisplayed()
+        compose.runOnIdle { nav.navigate(folder.copy(search = true, prefix = "query/")) }
+        compose.onNodeWithText("query/").assertIsDisplayed()
+        compose.runOnIdle { nav.switchTab(Tab.Transfers) }
+        compose.onNodeWithContentDescription(Tab.Transfers.label).assertIsSelected()
+        compose.onNodeWithText("任务列表").assertIsDisplayed()
+        compose.onNodeWithContentDescription(Tab.Storage.label).performClick()
+        compose.onNodeWithText(folder.prefix).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(folder, nav.currentBackStackEntry!!.toRoute<BrowserRoute>()) }
     }
 
     @Test fun swipingAcrossAFinishedTransferNavigatesAndKeepsTheRecord() {

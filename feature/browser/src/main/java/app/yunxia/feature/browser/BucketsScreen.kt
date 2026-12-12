@@ -1,5 +1,7 @@
 package app.yunxia.feature.browser
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -121,7 +124,9 @@ internal fun BucketsRoute(
     val selected = history.selectedSpace?.name
     var restored by rememberSaveable(id) { mutableStateOf(chooseSpace) }
     var choosing by rememberSaveable(id) { mutableStateOf(chooseSpace) }
-    fun choose(target: Location, resume: Boolean) {
+    var slideLeft by remember(id) { mutableStateOf<Boolean?>(null) }
+    fun choose(target: Location, resume: Boolean, left: Boolean? = null) {
+        slideLeft = left
         graph.history.selectSpace(id, target.bucket)
         val destination = if (resume) visits.value.lastLocation(target.bucket) else target
         if (destination.prefix.isNotEmpty()) onOpenLocation(destination)
@@ -168,18 +173,34 @@ internal fun BucketsRoute(
     }
     val home = StorageHome(
         spaces, index, state.shortcuts.filter { it.location.bucket == bucket },
-        onSwitch = { choose(Location(spaces[it].ref), resume = true) },
+        onSwitch = { next, left -> choose(Location(spaces[next].ref), resume = true, left = left) },
         onChoose = { choosing = true },
         onRefresh = vm::refresh,
         error = state.error?.title,
     )
-    key(account.id, bucket) {
-        // Retire the previous browser and its transfer collector when the user changes spaces.
-        CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
-            BrowserRoute(
-                Location(bucket), onOpenLocation, {}, onOpenPreview, onShareLink, onUpload, onSearch,
-                home = home,
-            )
+    key(account.id) {
+        AnimatedContent(
+            targetState = bucket,
+            transitionSpec = {
+                // Use the actual drag direction even when wrapping from the last space to the first.
+                when (slideLeft) {
+                    true -> slidePanes(SlideDirection.Left)
+                    false -> slidePanes(SlideDirection.Right)
+                    null -> changeLayout()
+                }
+            },
+            label = "Storage space",
+        ) { shown ->
+            // Only the bucket identity drives the transition. Keep its most recent header and
+            // favorites while it slides out, even if the space list has already changed.
+            var lastHome by remember(shown) { mutableStateOf(home) }
+            if (shown == bucket) SideEffect { lastHome = home }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
+                BrowserRoute(
+                    Location(shown), onOpenLocation, {}, onOpenPreview, onShareLink, onUpload, onSearch,
+                    home = if (shown == bucket) home else lastHome,
+                )
+            }
         }
     }
     if (choosing) {

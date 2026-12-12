@@ -1,21 +1,13 @@
 package app.yunxia.navigation
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -24,9 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.yunxia.core.designsystem.component.GalleryEase
 import kotlin.math.abs
-import kotlin.math.tanh
 
 /** Distances are in dp, velocity in dp/s. A short flick must finish in the same direction. */
 internal fun swipeStep(dx: Float, dy: Float, velocity: Float, width: Float, rtl: Boolean): Int {
@@ -42,9 +32,14 @@ internal fun swipeStep(dx: Float, dy: Float, velocity: Float, width: Float, rtl:
  * a consumed child scroll or long-press selection cannot also commit a page change.
  */
 @Composable
-internal fun Modifier.tabSwipes(selected: Tab?, onSelect: (Tab) -> Unit): Modifier {
+internal fun Modifier.tabSwipes(
+    selected: Tab?,
+    onDrag: (Float?) -> Unit = {},
+    onSelect: (Tab) -> Unit,
+): Modifier {
     if (selected == null) return this
     val select by rememberUpdatedState(onSelect)
+    val drag by rememberUpdatedState(onDrag)
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val rtl = direction == LayoutDirection.Rtl
@@ -52,14 +47,7 @@ internal fun Modifier.tabSwipes(selected: Tab?, onSelect: (Tab) -> Unit): Modifi
     val edge = with(density) { 16.dp.roundToPx() }
     val left = maxOf(edge, insets.getLeft(density, direction))
     val right = maxOf(edge, insets.getRight(density, direction))
-    var pull by remember(selected) { mutableFloatStateOf(0f) }
-    // Rebound only on cancellation. A restored tab must cover the old page from its first frame.
-    val offset = key(selected) {
-        animateFloatAsState(
-            pull, if (pull == 0f) tween(150, easing = GalleryEase) else snap(), label = "Page drag",
-        )
-    }
-    return this.pointerInput(selected, left, right, rtl) {
+    return this.pointerInput(selected, left, right, rtl, density.density) {
         val slop = viewConfiguration.touchSlop
         val velocity = VelocityTracker()
         awaitEachGesture {
@@ -93,14 +81,12 @@ internal fun Modifier.tabSwipes(selected: Tab?, onSelect: (Tab) -> Unit): Modifi
                     }
                     // Consume even an outward swipe at the first/last tab to cancel the underlying row click.
                     change.consume()
-                    val forward = (delta.x < 0f) != rtl
-                    val canMove = if (forward) selected != Tab.entries.last() else selected != Tab.entries.first()
-                    val limit = if (canMove) 16.dp.toPx() else 4.dp.toPx()
-                    pull = limit * tanh(delta.x / 140.dp.toPx())
+                    val pages = delta.x / size.width.coerceAtLeast(1) * if (rtl) 1f else -1f
+                    drag(pages.coerceIn(-1f, 1f))
                 }
             } finally {
-                pull = 0f
+                if (dragging) drag(null)
             }
         }
-    }.graphicsLayer { translationX = offset.value }
+    }
 }

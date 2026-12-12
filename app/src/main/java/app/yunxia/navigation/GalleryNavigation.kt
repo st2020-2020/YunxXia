@@ -1,5 +1,13 @@
 package app.yunxia.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -11,8 +19,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,13 +33,36 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.yunxia.core.designsystem.component.GalleryEase
 import app.yunxia.core.designsystem.icon.YunxiaIcons
 import kotlin.math.abs
 
-internal enum class Tab(val route: Any, val label: String, val icon: ImageVector) {
-    Storage(BucketsRoute, "存储", YunxiaIcons.Bucket),
-    Transfers(TransfersRoute, "传输", YunxiaIcons.Transfer),
-    Settings(SettingsRoute, "设置", YunxiaIcons.Settings),
+internal enum class Tab(val label: String, val icon: ImageVector) {
+    Storage("存储", YunxiaIcons.Bucket),
+    Transfers("传输", YunxiaIcons.Transfer),
+    Settings("设置", YunxiaIcons.Settings),
+}
+
+/** Slide the whole bar out on drill-down. Tab changes leave the bar and its single lens mounted. */
+@Composable
+internal fun NavigationChrome(selected: Tab?, count: Int, rail: Boolean, onSelect: (Tab) -> Unit) {
+    var last by remember { mutableStateOf(Tab.Storage) }
+    if (selected != null) SideEffect { last = selected }
+    val enter = if (rail) expandHorizontally(tween(245, easing = GalleryEase), expandFrom = Alignment.End)
+    else expandVertically(tween(245, easing = GalleryEase), expandFrom = Alignment.Top)
+    val exit = if (rail) shrinkHorizontally(tween(205, easing = GalleryEase), shrinkTowards = Alignment.End)
+    else shrinkVertically(tween(205, easing = GalleryEase), shrinkTowards = Alignment.Top)
+    AnimatedVisibility(
+        visible = selected != null,
+        // Animate inside the safe area so no part of the dock crosses the system gesture handle.
+        modifier = if (rail) Modifier else Modifier.navigationBarsPadding(),
+        enter = enter + fadeIn(tween(215, easing = GalleryEase)),
+        exit = exit + fadeOut(tween(185, easing = GalleryEase)),
+    ) {
+        val select: (Tab) -> Unit = { if (selected != null) onSelect(it) }
+        if (rail) GalleryRail(selected ?: last, count, select)
+        else GalleryNavigation(selected ?: last, count, select)
+    }
 }
 
 /** A short landscape window needs its vertical space for files, especially with gesture insets. */

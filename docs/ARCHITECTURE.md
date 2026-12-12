@@ -34,6 +34,12 @@
 - feature 只依赖 `:core:data` 暴露的接口（`Repositories.kt`、`Models.kt`），不直接接触 `:core:oss`。
 - `internal` 包里的实现不对外暴露，模块边界由 Kotlin 可见性保证。
 
+## 页面导航
+
+- `PageNavigation` 管理目录、搜索、预览和其他独立页面。每个带主导航的目录通过自己的 `NavBackStackEntry.savedStateHandle` 记住已选标签，切换存储、传输和设置时无需重建目录返回栈。
+- `TabPager` 使用 Compose `HorizontalPager` 布局实际页面。`TabSwipe` 优先让子组件与系统手势处理输入，并在横滑成立后驱动分页。拖动中间位置只存在于当前窗口，重建时恢复已选标签。
+- 正在预览的相邻页最多进入 `STARTED` 状态。只有真正选中的页面可以恢复目录并写入访问记录。传输和设置的 ViewModel 按账号复用。
+
 ## 依赖装配
 
 不使用 Hilt/Dagger，而是一个手写的对象图 `DataGraph`：

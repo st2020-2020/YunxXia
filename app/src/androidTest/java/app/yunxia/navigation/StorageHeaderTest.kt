@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,7 +34,7 @@ class StorageHeaderTest {
         compose.setContent {
             YunxiaTheme {
                 CompositionLocalProvider(LocalDataGraph provides graph) {
-                    Box(Modifier.fillMaxSize().tabSwipes(Tab.Storage, onTab)) {
+                    Box(Modifier.fillMaxSize().tabSwipes(Tab.Storage, onSelect = onTab)) {
                         BucketsScreen(
                             onOpenLocation = {}, onOpenPreview = { _, _ -> }, onShareLink = { _, _ -> },
                             onUpload = {}, onAddAccount = {}, onManageAccounts = {}, onSearch = onSearch,
@@ -52,6 +53,25 @@ class StorageHeaderTest {
             swipe(center + Offset(width * .35f, 0f), center - Offset(width * .35f, 0f), 300)
         }
         compose.runOnIdle { assertEquals(listOf(Tab.Transfers), tabs) }
+    }
+
+    @Test
+    fun bothSpacesRemainVisibleDuringTheSlide() {
+        home(FakeDataGraph(), {})
+        val first = compose.onNodeWithText(FakeData.bucket.name).assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        first.performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeBy(80)
+        // The old space's trailing button and the new space's leading name should meet in-frame.
+        val incoming = compose.onNodeWithText(FakeData.blogBucket.name).assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val buttons = compose.onAllNodesWithContentDescription("上传或新建").fetchSemanticsNodes()
+        assertTrue(buttons.any {
+            val bounds = it.boundsInRoot
+            bounds.width > 0 && bounds.right <= incoming.left
+        })
+        compose.mainClock.advanceTimeBy(320)
+        compose.onNodeWithContentDescription("上传或新建").assertIsDisplayed()
     }
 
     @Test
